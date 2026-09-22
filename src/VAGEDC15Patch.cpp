@@ -1,8 +1,9 @@
 #include "Logging/Logger.h"
 #include "Core/CommandInterpreter.h"
-
+#include "VIN.h"
 
 #include <string_view>
+
 
 
 void printUsage(std::string_view errorMessage = "");
@@ -31,7 +32,7 @@ int main(int argc, char* argv[])
             interpreter.addNeedsValue("file");
 
             if (interpreter.hasOption("file") && interpreter.optionHasValue("file")) {
-
+                fnv1a(nullptr, 0, 0);
             }
             else {
                 printUsage("file option is required and a valid file should be provided");

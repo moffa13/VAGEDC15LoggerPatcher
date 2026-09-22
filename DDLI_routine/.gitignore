@@ -1,0 +1,77 @@
+# ==========================================
+# Keil µVision - Fichiers de compilation C166
+# ==========================================
+
+# Fichiers Objets, Listings et MAP files (Linker)
+*.obj
+*.OBJ
+*.lst
+*.LST
+*.m66
+*.M66
+*.m16
+*.M16
+*.lib
+*.LIB
+*.h86
+*.H86
+*.src
+*.SRC
+
+# Fichiers d'exécutable et de Flash (Sorties de compilation)
+*.hex
+*.HEX
+*.abs
+*.ABS
+*.bin
+*.BIN
+*.__i
+
+# Fichiers de dépendances et de symboles
+*.d
+*.D
+*.dep
+*.DEP
+*.sym
+*.SYM
+
+# Fichiers de dépendance et de navigation IDE
+*.sbr
+*.SBR
+*.lnp
+*.LNP
+
+*.ls1
+
+# ==========================================
+# Keil µVision - Fichiers de session et IDE
+# ==========================================
+
+# Configuration utilisateur et layout de fenêtres (propres à chaque dev)
+*.uvgui.*
+*.uvopt
+*.uvoptx
+*.SCR
+*.scr
+*.saved_uv4
+
+# Logs de compilation et de nettoyage
+*.log
+*.build_log.htm
+*.htm
+
+# Répertoires de sortie générés automatiquement par Keil
+/Objects/
+/Listings/
+/Build/
+/Output/
+
+# ==========================================
+# Fichiers temporaires de sauvegarde (Editeurs)
+# ==========================================
+*.~*
+*.bak
+*.BAK
+*.swp
+.DS_Store
+Thumbs.db

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(VAGEDC15Logger LANGUAGES CXX)
+project(VAGEDC15Logger LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20) 
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -13,10 +13,12 @@ FetchContent_MakeAvailable(vagedc15logger)
 add_executable(VAGEDC15Patch
 	src/VAGEDC15Patch.cpp 
 	src/EDC15/EDC15FilePatch.cpp
+	common/src/VIN.c
 )
 
 
 target_include_directories(VAGEDC15Patch PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_include_directories(VAGEDC15Patch PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/common/include)
 
 target_link_libraries(VAGEDC15Patch PRIVATE vagedc15loggercore)
 
