@@ -36,7 +36,7 @@ void H86Interpreter::apply(std::vector<uint8_t>& flash, OffsetType ot, size_t of
 			continue;
 		}
 		
-		uint16_t initialOffset = pos + 1;
+		size_t initialOffset = pos + 1;
 
 		if (fileEnded) {
 			throw std::runtime_error{ "File was closed, no additional lines are permitted" };
@@ -49,16 +49,14 @@ void H86Interpreter::apply(std::vector<uint8_t>& flash, OffsetType ot, size_t of
 		uint8_t recType;
 		std::vector<uint8_t> data;
 
-		const char* initialData = line.data() + initialOffset;
-
-		parse(line.substr(initialOffset), 0, 2, size, lineN);
+		parse(line, initialOffset, initialOffset + 2, size, lineN);
 
 		if (line.size() < initialOffset + 10 + size * 2)
 			throw std::runtime_error{ std::format("Line {} is too small for the contents it's supposed to have", lineN) };
 
-		parse(line.substr(initialOffset), 2, 6, addr, lineN);
-		parse(line.substr(initialOffset), 6, 8, recType, lineN);
-		parse(line.substr(initialOffset), 8 + size * 2, 8 + size * 2 + 2, checksum, lineN);
+		parse(line, initialOffset + 2, initialOffset + 6, addr, lineN);
+		parse(line, initialOffset + 6, initialOffset + 8, recType, lineN);
+		parse(line, initialOffset + 8 + size * 2, initialOffset + 10 + size * 2, checksum, lineN);
 
 		calculatedChecksum += size;
 		calculatedChecksum += (addr >> 8) & 0xFF;
@@ -93,7 +91,7 @@ void H86Interpreter::apply(std::vector<uint8_t>& flash, OffsetType ot, size_t of
 				fileEnded = true;
 				break;
 			case 0x02:
-				if (size != 2) throw std::runtime_error{ std::format("Record type 02 needs 2 bytes of data") };
+				if (size != 2) throw std::runtime_error{ std::format("Error at line {} : Record type 02 needs 2 bytes of data", lineN) };
 				baseAddress = (data[0] << 8 | data[1]) << 4;
 				break;
 			case 0x03:
@@ -106,12 +104,15 @@ void H86Interpreter::apply(std::vector<uint8_t>& flash, OffsetType ot, size_t of
 
 		if (write) {
 			size_t finalOffset = ot == OffsetType::OFFSET_POSITIVE ? addr + offset : addr - offset;
-			if (finalOffset + data.size() > flash.size())
+			if ((ot == OffsetType::OFFSET_NEGATIVE && offset > addr)
+				|| finalOffset + data.size() > flash.size()
+			)
 				throw std::runtime_error{ "Writing out of bounds of memory" };
 			if (blankByte) {
 				auto begin = flash.begin() + finalOffset;
 				auto it = std::find_if(begin, begin + data.size(),
-					[b = *blankByte](uint8_t v) { return v != b; });
+					[b = *blankByte](uint8_t v) { return v != b; }
+				);
 				if (it != begin + data.size())
 					throw std::runtime_error{ std::format(
 						"Found non-empty data at 0x{:05X} (0x{:02X} instead of 0x{:02X})",
