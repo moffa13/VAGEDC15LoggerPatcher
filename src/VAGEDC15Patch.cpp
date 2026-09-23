@@ -1,13 +1,23 @@
-#include "Logging/Logger.h"
 #include "Core/CommandInterpreter.h"
-#include "VIN.h"
-
+#include "EDC15/EDC15FilePatch.h"
+#include "Logging/Logger.h"
 #include <string_view>
+#include <charconv>
 
 
 
 void printUsage(std::string_view errorMessage = "");
 
+/// <summary>
+/// 
+/// </summary>
+/// <param name="argc"></param>
+/// <param name="argv"></param>
+/// <returns>
+/// 0 means success
+/// 1 means command-line error
+/// 2 means that the program failed
+/// </returns>
 int main(int argc, char* argv[])
 {
 
@@ -27,21 +37,60 @@ int main(int argc, char* argv[])
 
     if (interpreter.getCommand().has_value()) {
 
-        if (interpreter.isCommand("flash")) {
+        if (interpreter.isCommand("patch")) {
 
-            interpreter.addNeedsValue("file");
+            interpreter.addNeedsValue("rom");
+            interpreter.addNeedsValue("handler");
+            interpreter.addNeedsValue("handler-address");
 
-            if (interpreter.hasOption("file") && interpreter.optionHasValue("file")) {
-                fnv1a(nullptr, 0, 0);
+            size_t patchAddress{ 0 };
+
+            auto romOpt = interpreter.getOption("rom");
+            auto handlerOpt = interpreter.getOption("handler");
+
+
+            try {
+                auto addrOpt = interpreter.getOptionHex("handler-address");
+                if (!addrOpt) {
+                    printUsage("patch-address option is required and should have a value in hex format (e.g 0x8C420 or 8C420)");
+                    return 1;
+                }
+                patchAddress = *addrOpt;
             }
-            else {
-                printUsage("file option is required and a valid file should be provided");
+            catch (const std::runtime_error& e) {
+                Logger::error("{}", e.what());
                 return 1;
             }
 
-            return 0;
-        }
 
+            if (!romOpt) {
+                printUsage("rom option is required and a valid file should be provided");
+                return 1;
+            }
+
+            if (!handlerOpt) {
+                printUsage("handler option is required and a valid file should be provided");
+                return 1;
+            }
+
+
+            try {
+                std::filesystem::path binaryFile{ *romOpt };
+                auto edc15 = EDC15FilePatch{ binaryFile };
+                edc15.patchKWP2000CustomHandler(binaryFile.replace_extension(".patched.bin"), *handlerOpt, patchAddress);
+                return 0;
+            }
+            catch (std::exception& e) {
+                Logger::error("An Error occured\n{}", e.what());
+                return 2;
+            }
+
+            
+        }
+        else {
+            printUsage();
+            return 1;
+        }
     }
     else {
         printUsage();
@@ -59,9 +108,9 @@ void printUsage(std::string_view errorMessage) {
     Logger::print("Usage: VAGEDC15Patch.exe <command> [options]");
     Logger::breakLine(1);
     Logger::print("Commands:");
-    Logger::print("  flash --file <file>                 Flash a binary file");
+    Logger::print("  patch --rom <file> --handler <H86_file> --handler-address <hex-address>    Patch a binary file");
 
     Logger::breakLine(1);
     Logger::print("Examples:");
-    Logger::print("  VAGEDC15Logger.exe flash --file 038906019NJ.bin");
+    Logger::print("  VAGEDC15Logger.exe patch --rom 038906019NJ.bin --handler ddli.h86 --handler-address 0x8C420");
 }

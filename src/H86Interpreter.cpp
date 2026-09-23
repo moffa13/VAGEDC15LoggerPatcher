@@ -1,0 +1,128 @@
+#include "H86Interpreter.h"
+#include "Logging/Logger.h"
+#include <fstream>
+#include <optional>
+#include <format>
+#include <stdexcept>
+#include <vector>
+#include <cstdint>
+
+H86Interpreter::H86Interpreter(std::filesystem::path path) : _path(std::move(path)) {}
+
+void H86Interpreter::apply(std::vector<uint8_t>& flash, OffsetType ot, size_t offset, std::optional<uint8_t> blankByte)
+{
+
+	// : 02 0000 02 8000 7C
+	// : 0E E000 00 3E91C70A5DF268B4FFFFFFFFFFFF 0D
+
+	std::fstream f{ _path, std::ios::in };
+
+	if (!f) {
+		throw std::runtime_error{"Cannot open Hex file"};
+	}
+
+	bool fileEnded{ false };
+	std::string line{};
+	size_t lineN{ 1 };
+
+	uint32_t baseAddress = 0x00000000;
+
+	while (std::getline(f, line)) {
+
+		auto pos = line.find(':');
+		
+		if (pos == std::string::npos) {
+			lineN++;
+			continue;
+		}
+		
+		uint16_t initialOffset = pos + 1;
+
+		if (fileEnded) {
+			throw std::runtime_error{ "File was closed, no additional lines are permitted" };
+		}
+
+		uint8_t calculatedChecksum{ 0 };
+		uint8_t checksum;
+		uint8_t size;
+		uint32_t addr;
+		uint8_t recType;
+		std::vector<uint8_t> data;
+
+		const char* initialData = line.data() + initialOffset;
+
+		parse(line.substr(initialOffset), 0, 2, size, lineN);
+
+		if (line.size() < initialOffset + 10 + size * 2)
+			throw std::runtime_error{ std::format("Line {} is too small for the contents it's supposed to have", lineN) };
+
+		parse(line.substr(initialOffset), 2, 6, addr, lineN);
+		parse(line.substr(initialOffset), 6, 8, recType, lineN);
+		parse(line.substr(initialOffset), 8 + size * 2, 8 + size * 2 + 2, checksum, lineN);
+
+		calculatedChecksum += size;
+		calculatedChecksum += (addr >> 8) & 0xFF;
+		calculatedChecksum += addr & 0xFF;
+		calculatedChecksum += recType;
+
+		addr += baseAddress;
+		
+
+		data.reserve(size);
+
+		for (uint8_t i{ 0 }; i < size; ++i) {
+			uint8_t d;
+			size_t base = initialOffset + 8 + i * 2;
+			parse(line, base, base + 2, d, lineN);
+			data.push_back(d);
+			calculatedChecksum += d;
+		}
+		
+		calculatedChecksum = ~calculatedChecksum + 1;
+		if (calculatedChecksum != checksum) {
+			throw std::runtime_error{ std::format("Checksum at line {} is incorrect, got {:02X} but expected {:02X}", lineN, checksum, calculatedChecksum) };
+		}
+
+		bool write{ false };
+
+		switch (recType) {
+			case 0x00:
+				write = true;
+				break;
+			case 0x01:
+				fileEnded = true;
+				break;
+			case 0x02:
+				if (size != 2) throw std::runtime_error{ std::format("Record type 02 needs 2 bytes of data") };
+				baseAddress = (data[0] << 8 | data[1]) << 4;
+				break;
+			case 0x03:
+			case 0x04:
+			case 0x05:
+				throw std::runtime_error{ std::format("H86 record type 0x{:02X} not implemented", recType) };
+			default:
+				throw std::runtime_error{ std::format("Unknown H86 record type 0x{:02X}", recType)};
+		}
+
+		if (write) {
+			size_t finalOffset = ot == OffsetType::OFFSET_POSITIVE ? addr + offset : addr - offset;
+			if (finalOffset + data.size() > flash.size())
+				throw std::runtime_error{ "Writing out of bounds of memory" };
+			if (blankByte) {
+				auto begin = flash.begin() + finalOffset;
+				auto it = std::find_if(begin, begin + data.size(),
+					[b = *blankByte](uint8_t v) { return v != b; });
+				if (it != begin + data.size())
+					throw std::runtime_error{ std::format(
+						"Found non-empty data at 0x{:05X} (0x{:02X} instead of 0x{:02X})",
+						finalOffset + (it - begin), *it, *blankByte) };
+			}
+			std::copy(data.begin(), data.end(), flash.begin() + finalOffset);
+			Logger::debug("[H86Interpreter] writing at offset 0x{:05X}", finalOffset);
+		}
+		lineN++;
+	}
+	
+
+}
+
