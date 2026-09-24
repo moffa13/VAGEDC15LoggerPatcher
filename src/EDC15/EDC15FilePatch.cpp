@@ -1,60 +1,22 @@
 #include "EDC15FilePatch.h"
 #include "H86Interpreter.h"
 
+#include <array>
+
+
 void EDC15FilePatch::findKWP2000TimingsP() {
     /*auto movE404 = findPatterns("46 XX 2E 00 ED XX", 0);
     int t = 0xFF;*/
 }
 
 /// <summary>
-/// Adds a patch to the flash and sets a jump to that patch at the specified address.
-/// Also adds the specified padding after replacing code at <paramref name="callingAddress" /> if necessary
-/// </summary>
-/// <param name="path"></param>
-/// <param name="patch"></param>
-/// <param name="patchAddress"></param>
-/// <param name="padding"></param>
-/// <param name="callingAddress"></param>
-void EDC15FilePatch::patchFileSegmentJump(const std::filesystem::path& path, const std::filesystem::path& patch, size_t patchAddress, std::vector<uint8_t> padding, size_t callingAddress) {
-
-
-    H86Interpreter h86Interpreter{ patch };
-    h86Interpreter.apply(_flash, H86Interpreter::OffsetType::OFFSET_NEGATIVE, EDC15File::flashToECUOffset, 0xC3);
-
-    // The 4 msbits represent the segment
-    // Flash is loaded at 0x80000 in ECU so +8
-    uint8_t segment = static_cast<uint8_t>(patchAddress >> 16);
-
-    std::vector<uint8_t> instruction{};
-    instruction.reserve(4);
-    instruction.push_back(0xFA); // jmps
-    instruction.push_back(segment); // segment in ecu
-    instruction.push_back(static_cast<uint8_t>(patchAddress));
-    instruction.push_back(static_cast<uint8_t>(patchAddress >> 8));
-
-
-    // Copy the jump instruction
-    std::copy(instruction.begin(), instruction.end(), _flash.begin() + callingAddress);
-
-    // Copy the padding after instruction
-    std::copy(padding.begin(), padding.end(), _flash.begin() + callingAddress + instruction.size());
-
-
-    writeFile(path, _flash);
-}
-
-/// <summary>
 /// Finds the KWP2000 handler address
+/// Finds the default jump address and the last jump from compare instruction as well
+/// because the new jump will overwrite them.
 /// </summary>
 /// <param name="finalFile"></param>
 /// <param name="handlerBin"></param>
-void EDC15FilePatch::findKWP2000Handler(const std::filesystem::path& finalFile, const std::filesystem::path& patchBin, size_t patchAddress) {
-
-    if (patchAddress + 4 - EDC15File::flashToECUOffset > _flash.size())
-        throw std::runtime_error{"The patch address is outside of the EDC15 flash bounds"};
-
-    // nop nop
-    std::vector<uint8_t> padding{ 0xCC, 0x00, 0xCC, 0x00 };
+EDC15FilePatch::HookSite EDC15FilePatch::findHookSite() const {
 
     // cmpb    rl4, #81h --> 47 F8 81 00
     // jmpr    cc_Z, XX --> 2D XX
@@ -85,13 +47,75 @@ void EDC15FilePatch::findKWP2000Handler(const std::filesystem::path& finalFile, 
 
     size_t lastCmpPos = *lastCmpPattern;
 
-    size_t lastRelativeJMPAddr = lastCmpPos + 4;
-    int8_t lastRelativeJMPvalue = _flash[lastRelativeJMPAddr + 1]; // next instr and the value so +1
-    size_t caseDefaultRelativeJMPAddr = lastRelativeJMPAddr + 2;
-    int8_t caseDefaultRelativeJMPValue = _flash[caseDefaultRelativeJMPAddr + 1];
+    size_t lastRelativeJMPAddr = lastCmpPos + 4; // Last Cmp is 4 bytes
+    size_t caseDefaultRelativeJMPAddr = lastRelativeJMPAddr + 2; // Last jmp is 2 bytes
 
-    size_t lastRelativeJMPPointingAddr = lastRelativeJMPAddr + 2 * lastRelativeJMPvalue + 2;
-    size_t caseDefaultRelativeJMPPointingAddr = caseDefaultRelativeJMPAddr + 2 * caseDefaultRelativeJMPValue + 2;
+    HookSite hookSite;
+    hookSite.hookPosition = lastCmpPos;
+    hookSite.nextHandlerAddr = relativeJumpToAddr(callsPos + 4);
+    hookSite.overWrittenCmpJmpAddr = relativeJumpToAddr(lastRelativeJMPAddr);
+    hookSite.defaultTargetAddr = relativeJumpToAddr(caseDefaultRelativeJMPAddr);
 
-    patchFileSegmentJump(finalFile, patchBin, patchAddress, padding, lastCmpPos);
+    return hookSite;
+}
+
+/// <summary>
+/// Finds out the real address a relative jump is pointing to
+/// </summary>
+/// <param name="jumpAddr"></param>
+/// <returns></returns>
+size_t EDC15FilePatch::relativeJumpToAddr(size_t jumpAddr) const {
+    int8_t JMPvalue = _flash[jumpAddr + 1]; // next instr and the value so +1
+    return jumpAddr + 2 * JMPvalue + 2;
+}
+
+/// <summary>
+/// Builds the set of bytes that define a C166 jmps instruction based on an address
+/// It generates the segment and adds the offset
+/// </summary>
+/// <param name="ecuAddress"></param>
+/// <returns></returns>
+std::array<uint8_t, 4> EDC15FilePatch::buildJmps(size_t ecuAddress)
+{
+    std::array<uint8_t, 4> instruction{};
+    // The 4 msbits represent the segment
+    uint8_t segment = static_cast<uint8_t>(ecuAddress >> 16);
+
+    instruction[0] = 0xFA; // jmps
+    instruction[1] = segment; // segment in ecu
+    instruction[2] = static_cast<uint8_t>(ecuAddress);
+    instruction[3] = static_cast<uint8_t>(ecuAddress >> 8);
+
+    return instruction;
+}
+
+void EDC15FilePatch::writeAt(size_t offset, std::span<const uint8_t> bytes) {
+    if (offset + bytes.size() > _flash.size())
+        throw std::runtime_error{ "The patch address is outside of the EDC15 flash bounds" };
+    std::copy(bytes.begin(), bytes.end(), _flash.begin() + offset);
+}
+
+void EDC15FilePatch::patchKWP2000CustomHandler(const std::filesystem::path& finalFile, const std::filesystem::path& handlerBin, size_t patchAddress)
+{
+    auto site = findHookSite();
+
+    H86Interpreter h86Interpreter{ handlerBin };
+    std::vector<WrittenRange> wr = h86Interpreter.apply(_flash, H86Interpreter::OffsetType::OFFSET_NEGATIVE, EDC15File::flashToECUOffset, 0xC3);
+
+    // TODO: find and replace in handler code
+    // Overwritten jump addr
+    // Overwritten default case addr
+    // Branch the code following the handler processing
+    // Locate the struct containing all ecu specific data by using magic REPLACE_BLOCK_MAGIC in patch_preprocessor.h
+    // Locate all the needed ram values by jumping into handler code
+    // Be sure to use wr to check we only write in code applied by our interpreter
+
+    // Write the main jump to our handler
+    writeAt(site.hookPosition, buildJmps(patchAddress));
+
+    // Add some padding to be clean
+    std::array < uint8_t, 4 > padding{ 0xCC, 0x00, 0xCC, 0x00 };
+    writeAt(site.hookPosition + 4, padding);
+
+    writeFile(finalFile, _flash);
 }
