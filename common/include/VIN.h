@@ -8,7 +8,7 @@ extern "C" {
 
 
 uint32_t fnv1a(const uint8_t* data, uint16_t len, uint32_t h);
-
+//unsigned char k8(unsigned long h, unsigned char i);
 	
 #ifdef __cplusplus
 }

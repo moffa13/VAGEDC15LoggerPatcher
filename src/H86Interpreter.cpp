@@ -9,7 +9,7 @@
 
 H86Interpreter::H86Interpreter(std::filesystem::path path) : _path(std::move(path)) {}
 
-void H86Interpreter::apply(std::vector<uint8_t>& flash, OffsetType ot, size_t offset, std::optional<uint8_t> blankByte)
+std::vector<WrittenRange> H86Interpreter::apply(std::vector<uint8_t>& flash, OffsetType ot, size_t offset, std::optional<uint8_t> blankByte)
 {
 
 	// : 02 0000 02 8000 7C
@@ -26,6 +26,8 @@ void H86Interpreter::apply(std::vector<uint8_t>& flash, OffsetType ot, size_t of
 	size_t lineN{ 1 };
 
 	uint32_t baseAddress = 0x00000000;
+
+	std::vector<WrittenRange> wr;
 
 	while (std::getline(f, line)) {
 
@@ -118,11 +120,14 @@ void H86Interpreter::apply(std::vector<uint8_t>& flash, OffsetType ot, size_t of
 						"Found non-empty data at 0x{:05X} (0x{:02X} instead of 0x{:02X})",
 						finalOffset + (it - begin), *it, *blankByte) };
 			}
+			wr.push_back({finalOffset, data.size()});
 			std::copy(data.begin(), data.end(), flash.begin() + finalOffset);
 			Logger::debug("[H86Interpreter] writing at offset 0x{:05X}", finalOffset);
 		}
 		lineN++;
 	}
+
+	return wr;
 	
 
 }

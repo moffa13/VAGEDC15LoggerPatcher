@@ -1,5 +1,7 @@
 #include "VIN.h"
+#include "patch_preprocessor.h"
 #include <reg167.h>
+
 void ddli(void);
 void send_error(unsigned char errno);
 void send_success(void);
@@ -11,20 +13,20 @@ void set_vars_for_logging(void);
 void get_vars_for_logging(void);
 void send(unsigned char val);
 void clear_vars_for_logging(void);
-#define BASE_RAM_ADDR 0xc820
-#define VAR_BUFFER ((unsigned int near *)0xD6E0)
-#define TX_I (*(volatile unsigned char near *)0xC82A)
-#define MAX_READ_RAM 60
-#define VIN ((unsigned char near *)0xC940)
 
-
-#define TX ((volatile unsigned char near*)(*(volatile unsigned int near*)0xCF9A)) /* 0xE4B5 */
-#define TX_END (*(volatile unsigned int near*)0xCF9C)
-#define RX ((volatile unsigned char near*)(*(volatile unsigned int near*)0xD510))
-#define ECU_SRC (*(volatile unsigned char near*)0xC43C)
+#define BASE_RAM_ADDR  (CFG.base_ram_addr)
+#define VAR_BUFFER     ((unsigned int near *)CFG.var_buffer)
+#define TX_I           (*(volatile unsigned char near *)CFG.tx_i)
+#define VIN            ((unsigned char near *)CFG.vin)
+#define MAX_READ_RAM   (CFG.max_read_ram)
+#define TX      ((volatile unsigned char near *)(*(volatile unsigned int near *)CFG.tx_ptr))
+#define TX_END  (*(volatile unsigned int near *)CFG.tx_end)
+#define RX      ((volatile unsigned char near *)(*(volatile unsigned int near *)CFG.rx_ptr))
+#define ECU_SRC (*(volatile unsigned char near *)CFG.ecu_src)
 
 #define ERROR_SID 0x7F
 #define ERROR_INCORRECT_MESSAGE_LENGTH_OR_INVALID_FORMAT 0x13
+#define ERROR_FUNCTION_NOT_SUPPORTED 0x11
 #define ERROR_SUBFUNCTION_NOT_SUPPORTED 0x12
 #define ERROR_REQUEST_OUT_OF_RANGE 0x31
 #define ERROR_CONDITIONS_NOT_CORRECT 0x22
@@ -74,26 +76,16 @@ void clear_vars_for_logging(void);
 			JMPS 0xB, 0x4710
 		#pragma ENDASM
 }
- 
-struct vin_block {
-    unsigned char magic[8];   /* signature fixe, jamais modifiée */
-    unsigned char c_sub[4];   /* placeholders 0xFF, patchés par l'outil */
-    unsigned char c_pos;
-    unsigned char pad;        /* garde la taille paire (alignement mot du C166) */
-};
 
-static volatile const struct vin_block far VINK = {
-    { 0x3E, 0x91, 0xC7, 0x0A, 0x5D, 0xF2, 0x68, 0xB4 },
+static volatile const struct REPLACE_BLOCK far CFG = {
+    REPLACE_BLOCK_MAGIC,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFF,
     { 0xFF, 0xFF, 0xFF, 0xFF },
     0xFF,
     0xFF
 };
-
-
-/*static unsigned char k8(unsigned long h, unsigned char i) {
-    h = fnv1a(&i, 1, h);
-    return (unsigned char)(h ^ (h >> 8) ^ (h >> 16) ^ (h >> 24));
-}*/
 
 void ddli(void){	
 	
@@ -103,21 +95,12 @@ void ddli(void){
 	
 	unsigned int near* var_array = VAR_BUFFER; // The buffer containing all the variables to log
 	unsigned char sub;
-	/*tx_array = TX;
-	rx_array = RX;*/
 	unsigned char near* rx_array = RX;
 	int i = 0;
 	
 	if(h != 0x5B8EBCA1){
 		
-		if(VINK.magic[0] == 0x3F){
-			return;
-		}
-		
-		send_success();
-		for(; i < 17; i++){
-			send(VIN[i]);
-		}
+		send_error(ERROR_FUNCTION_NOT_SUPPORTED);
 		return;
 		
 	}
