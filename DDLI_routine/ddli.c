@@ -14,10 +14,9 @@ void get_vars_for_logging(void);
 void send(unsigned char val);
 void clear_vars_for_logging(void);
 
-#define BASE_RAM_ADDR  (CFG.base_ram_addr)
 #define VAR_BUFFER     ((unsigned int near *)CFG.var_buffer)
 #define TX_I           (*(volatile unsigned char near *)CFG.tx_i)
-#define VIN            ((unsigned char near *)CFG.vin)
+#define VIN_ADDR            ((unsigned char near *)CFG.vin_addr)
 #define MAX_READ_RAM   (CFG.max_read_ram)
 #define TX      ((volatile unsigned char near *)(*(volatile unsigned int near *)CFG.tx_ptr))
 #define TX_END  (*(volatile unsigned int near *)CFG.tx_end)
@@ -40,11 +39,11 @@ void clear_vars_for_logging(void);
 		#pragma ASM
 			cmpb rl4, #0x10
 			jmpr cc_NZ, kill_last_cmp
-			jmps 0xB, 0x4702
+			jmps 0xAA, 0xFF01
 	 kill_last_cmp:
 			cmpb rl4, #0x28
 			jmpr cc_z, coden
-			jmps 0xB, 0x4708
+			jmps 0xBB, 0xFF02
 	 
 	 coden:
 			PUSH DPP2
@@ -73,23 +72,19 @@ void clear_vars_for_logging(void);
 			POP R1
 			POP R0
 			POP DPP2
-			JMPS 0xB, 0x4710
+			JMPS 0xCC, 0xFF03
 		#pragma ENDASM
 }
 
 static volatile const struct REPLACE_BLOCK far CFG = {
     REPLACE_BLOCK_MAGIC,
     0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
-    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
-    0xFF,
-    { 0xFF, 0xFF, 0xFF, 0xFF },
-    0xFF,
-    0xFF
+    0xFFFF, 0xFFFF
 };
 
 void ddli(void){	
 	
-	unsigned long h = fnv1a(VIN, 17, 0xDEADBEEF);
+	unsigned long h = fnv1a(VIN_ADDR, 17, 0xDEADBEEF);
 	
 
 	

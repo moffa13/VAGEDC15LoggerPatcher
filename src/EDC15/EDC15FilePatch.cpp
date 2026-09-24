@@ -1,58 +1,93 @@
 #include "EDC15FilePatch.h"
-#include "H86Interpreter.h"
+#include "Core/H86Interpreter.h"
+#include "patch_preprocessor.h"
 
 #include <array>
+#include <optional>
 
+namespace {
+    // C166 instruction lengths, used when walking the SID dispatch table
+    constexpr size_t CMPB_REG_DATA8_LEN = 4;   // cmpb rl4, #XXh  --> 47 F8 XX 00
+    constexpr size_t JMPR_LEN = 2;   // jmpr cc, rel    --> XD XX
+    constexpr size_t JMPS_LEN = 4;   // jmps seg, addr  --> FA SS LL HH
+    constexpr size_t CALLS_LEN = 4;   // calls seg, addr --> DA SS LL HH
+    constexpr size_t OPERAND16_INSTR_LEN = 4;  // <op> <op> LL HH
+}
 
 void EDC15FilePatch::findKWP2000TimingsP() {
+    // Yet to be done, unnecessary to make it work
+
     /*auto movE404 = findPatterns("46 XX 2E 00 ED XX", 0);
     int t = 0xFF;*/
 }
 
 /// <summary>
-/// Finds the KWP2000 handler address
-/// Finds the default jump address and the last jump from compare instruction as well
-/// because the new jump will overwrite them.
+/// Finds a pattern. The pattern must be found and unique.
 /// </summary>
-/// <param name="finalFile"></param>
-/// <param name="handlerBin"></param>
-EDC15FilePatch::HookSite EDC15FilePatch::findHookSite() const {
-
-    // cmpb    rl4, #81h --> 47 F8 81 00
-    // jmpr    cc_Z, XX --> 2D XX
-    // cmpb    rl4, #1h --> 49 81
-    auto patterns = findPatterns("47 F8 81 00 2D XX 49 81", 0);
-    if (patterns.size() == 0) {
-        throw std::runtime_error{"Pattern for hook was not found"};
+/// <param name="pattern"></param>
+/// <param name="from"></param>
+/// <param name="to"></param>
+/// <param name="dir"></param>
+/// <returns>The offset of the unique pattern found</returns>
+/// <exception cref="std::runtime_error">Thrown if the pattern is missing or ambiguous.</exception>
+size_t EDC15FilePatch::findUniquePattern(std::string_view pattern, size_t from, std::optional<size_t> to, SearchDirection dir) const {
+    auto patterns = findPatterns(pattern, from, to, dir);
+    if (patterns.empty()) {
+        throw std::runtime_error{ "Pattern for hook was not found" };
     }
     else if (patterns.size() > 1) {
         throw std::runtime_error{ "More than one pattern for hook was found, cannot proceed" };
     }
 
-    size_t SID81HandlerPos = patterns[0];
+    return patterns[0];
+}
 
-    // CALLS ... JMPR ...
-    auto firstCallsPattern = findPattern("DA XX XX XX 0D XX", SID81HandlerPos);
+/// <summary>
+/// Locates the head of the no-session SID dispatch table, i.e. the
+/// "cmpb rl4, #81h" that tests for StartCommunication.
+/// </summary>
+/// <returns>Flash offset of the cmpb opcode.</returns>
+/// <exception cref="std::runtime_error">Thrown if the pattern is missing or ambiguous.</exception>
+size_t EDC15FilePatch::SID81HandlerComparison() const {
+    // cmpb    rl4, #81h --> 47 F8 81 00
+    // jmpr    cc_Z, XX  --> 2D XX
+    // cmpb    rl4, #1h  --> 49 81
+    return findUniquePattern("47 F8 81 00 2D XX 49 81", 0);
+}
 
-    if (!firstCallsPattern)
-        throw std::runtime_error{ "Cannot find calls instr which defines the end of the handler switch" };
+/// <summary>
+/// Resolves the target of the jmpr that follows the SID 0x81 comparison.
+/// </summary>
+/// <param name="sid81CmpAddr">Flash offset of the cmpb, as returned by SID81HandlerComparison().</param>
+/// <returns>Flash offset of the SID 0x81 handler.</returns>
+size_t EDC15FilePatch::SID81Calls(size_t sid81CmpAddr) const {
+    return relativeJumpToAddr(sid81CmpAddr + CMPB_REG_DATA8_LEN);
+}
 
-    size_t callsPos = *firstCallsPattern;
+/// <summary>
+/// Finds where the hook jmps will be written, and resolves everything the
+/// overwritten bytes currently encode, since the grafted handler has to take
+/// those branches over.
+/// </summary>
+EDC15FilePatch::HookSite EDC15FilePatch::findHookSite() const {
 
-    // CMPB rl4 ...
-    auto lastCmpPattern = findPattern("47 F8", callsPos, SID81HandlerPos, SearchDirection::Backward);
+    size_t SID81HandlerCMPAddr = SID81HandlerComparison();
+    size_t SID81CallsAddr = SID81Calls(SID81HandlerCMPAddr);
+
+    // Walk back from the SID 0x81 handler to the last "cmpb rl4, #XXh" of the table
+    auto lastCmpPattern = findPattern("47 F8", SID81CallsAddr, SID81HandlerCMPAddr, SearchDirection::Backward);
 
     if (!lastCmpPattern)
         throw std::runtime_error{ "Cannot find last cmpb, this error is unlikely to happen" };
 
     size_t lastCmpPos = *lastCmpPattern;
 
-    size_t lastRelativeJMPAddr = lastCmpPos + 4; // Last Cmp is 4 bytes
-    size_t caseDefaultRelativeJMPAddr = lastRelativeJMPAddr + 2; // Last jmp is 2 bytes
+    size_t lastRelativeJMPAddr = lastCmpPos + CMPB_REG_DATA8_LEN;
+    size_t caseDefaultRelativeJMPAddr = lastRelativeJMPAddr + JMPR_LEN;
 
     HookSite hookSite;
     hookSite.hookPosition = lastCmpPos;
-    hookSite.nextHandlerAddr = relativeJumpToAddr(callsPos + 4);
+    hookSite.nextHandlerAddr = relativeJumpToAddr(SID81CallsAddr + CALLS_LEN);
     hookSite.overWrittenCmpJmpAddr = relativeJumpToAddr(lastRelativeJMPAddr);
     hookSite.defaultTargetAddr = relativeJumpToAddr(caseDefaultRelativeJMPAddr);
 
@@ -60,31 +95,152 @@ EDC15FilePatch::HookSite EDC15FilePatch::findHookSite() const {
 }
 
 /// <summary>
-/// Finds out the real address a relative jump is pointing to
+/// Resolves the ECU-specific RAM addresses the grafted handler needs, by
+/// following the original code from the SID 0x81 handler.
 /// </summary>
-/// <param name="jumpAddr"></param>
-/// <returns></returns>
-size_t EDC15FilePatch::relativeJumpToAddr(size_t jumpAddr) const {
-    int8_t JMPvalue = _flash[jumpAddr + 1]; // next instr and the value so +1
-    return jumpAddr + 2 * JMPvalue + 2;
+REPLACE_BLOCK EDC15FilePatch::findEssentialsForHandler() const {
+
+    REPLACE_BLOCK essentials{};
+
+    size_t SID81callsPointingAddr = segmentJumpToAddr(SID81Calls(SID81HandlerComparison()));
+
+    size_t jmp1PointingAddr = relativeJumpToAddr(SID81callsPointingAddr + CALLS_LEN);
+    essentials.rx_ptr = getOperandUint16(jmp1PointingAddr);
+
+    auto movb83Addr = findUniquePattern("E7 F8 83 00", jmp1PointingAddr, jmp1PointingAddr + 0x90);
+    ///throw std::runtime_error{ "Unable to find the tx ptr" };
+
+    essentials.tx_ptr = getOperandUint16(movb83Addr + OPERAND16_INSTR_LEN);
+    essentials.tx_end = essentials.tx_ptr + 2;
+
+    // mov     r2, word_XXXX   <-- tx_ptr
+    // movb    [r2 + 1], rl5
+    // movb    rl4, word_XXXX  <-- ecu_src
+    auto ECUSrcAddr = findUniquePattern("F2 F2 XX XX E4 A2 01 00", movb83Addr, movb83Addr + 0x40);
+    ///throw std::runtime_error{ "Unable to find the ecu_src pattern" };
+
+    essentials.ecu_src = getOperandUint16(ECUSrcAddr + 8);
+
+    return essentials;
 }
 
 /// <summary>
-/// Builds the set of bytes that define a C166 jmps instruction based on an address
-/// It generates the segment and adds the offset
+/// Searches a pattern, but only inside the given ranges. Used to make sure a
+/// match belongs to code this tool wrote, not to the original ROM.
+/// Pattern must exist and be unique, otherwise it's an error
 /// </summary>
-/// <param name="ecuAddress"></param>
+/// <param name="pattern"></param>
+/// <param name="acceptedRanges"></param>
 /// <returns></returns>
+size_t EDC15FilePatch::findPatternsInBounds(std::string_view pattern, std::span<const WrittenRange> acceptedRanges)
+{
+    auto pat = parsePattern(pattern);
+    return findPatternsInBounds(pat, acceptedRanges);
+}
+
+/// <summary>
+/// Searches a pattern, but only inside the given ranges. Used to make sure a
+/// match belongs to code this tool wrote, not to the original ROM.
+/// </summary>
+size_t EDC15FilePatch::findPatternsInBounds(const std::vector<PatternByte>& pat, std::span<const WrittenRange> acceptedRanges)
+{
+    std::vector<size_t> acceptedFoundPatterns;
+
+    for (const auto& r : acceptedRanges) {
+        auto foundPatterns = findPatterns(pat, r.offset, r.offset + r.size);
+        acceptedFoundPatterns.insert(acceptedFoundPatterns.end(), foundPatterns.begin(), foundPatterns.end());
+    }
+
+    if (acceptedFoundPatterns.size() != 1)
+        throw std::runtime_error{"Finding matching pattern inside bounds either returned an empty list or is not unique"};
+
+    return acceptedFoundPatterns[0];
+}
+
+/// <summary>
+/// Resolves the target of a 2-byte relative jump (JMPR).
+/// The displacement is a signed 8-bit word count, relative to the next instruction.
+/// </summary>
+/// <param name="jumpAddr">Flash offset of the JMPR opcode.</param>
+/// <returns>Flash offset the jump targets.</returns>
+/// <exception cref="std::runtime_error">
+/// Thrown if the instruction is truncated, or if the target falls outside the flash.
+/// </exception>
+size_t EDC15FilePatch::relativeJumpToAddr(size_t jumpAddr) const {
+    if (jumpAddr + JMPR_LEN > _flash.size())
+        throw std::runtime_error{ std::format(
+            "Truncated JMPR at 0x{:05X}: instruction extends past end of flash", jumpAddr) };
+
+    int8_t displacement = static_cast<int8_t>(_flash[jumpAddr + 1]);
+    ptrdiff_t target = static_cast<ptrdiff_t>(jumpAddr) + static_cast<ptrdiff_t>(JMPR_LEN) + 2 * static_cast<ptrdiff_t>(displacement);
+
+    if (target < 0 || static_cast<size_t>(target) >= _flash.size())
+        throw std::runtime_error{ std::format(
+            "JMPR at 0x{:05X} targets 0x{:X}, outside the flash", jumpAddr, target) };
+
+    return static_cast<size_t>(target);
+}
+
+/// <summary>
+/// Resolves the target of a 4-byte segment jump/call (JMPS/CALLS) into a flash offset.
+/// Layout at jumpAddr: opcode, segment, offset low, offset high (offset is little-endian).
+/// </summary>
+/// <param name="jumpAddr">Flash offset of the instruction's opcode byte.</param>
+/// <returns>Flash offset the instruction targets.</returns>
+/// <exception cref="std::runtime_error">
+/// Thrown if the instruction is truncated, or if the target falls outside the flash.
+/// </exception>
+size_t EDC15FilePatch::segmentJumpToAddr(size_t jumpAddr) const {
+    if (jumpAddr + JMPS_LEN > _flash.size())
+        throw std::runtime_error{ std::format(
+            "Truncated JMPS/CALLS at 0x{:05X}: instruction extends past end of flash", jumpAddr) };
+
+    uint8_t  segment = _flash[jumpAddr + 1];
+    uint16_t offset = static_cast<uint16_t>(_flash[jumpAddr + 3] << 8 | _flash[jumpAddr + 2]);
+    size_t   ecuAddr = static_cast<size_t>(segment) << 16 | offset;
+
+    if (ecuAddr < EDC15File::flashToECUOffset)
+        throw std::runtime_error{ std::format(
+            "JMPS/CALLS at 0x{:05X} targets ECU address 0x{:05X}, below flash base 0x{:05X}",
+            jumpAddr, ecuAddr, EDC15File::flashToECUOffset) };
+
+    size_t fileOffset = ecuAddr - EDC15File::flashToECUOffset;
+
+    if (fileOffset >= _flash.size())
+        throw std::runtime_error{ std::format(
+            "JMPS/CALLS at 0x{:05X} targets ECU address 0x{:05X}, past end of flash",
+            jumpAddr, ecuAddr) };
+
+    return fileOffset;
+}
+
+/// <summary>
+/// Reads the little-endian 16-bit operand of a 4-byte instruction, i.e. its last
+/// two bytes. Used to recover the RAM address an instruction references.
+/// </summary>
+/// <param name="instrAddr">Flash offset of the instruction's opcode byte.</param>
+/// <returns>The 16-bit operand.</returns>
+/// <exception cref="std::runtime_error">Thrown if the instruction is truncated.</exception>
+uint16_t EDC15FilePatch::getOperandUint16(size_t instrAddr) const {
+    if (instrAddr + OPERAND16_INSTR_LEN > _flash.size())
+        throw std::runtime_error{ std::format(
+            "Truncated instruction at 0x{:05X}: operand extends past end of flash", instrAddr) };
+
+    return static_cast<uint16_t>(_flash[instrAddr + 3] << 8 | _flash[instrAddr + 2]);
+}
+
+/// <summary>
+/// Builds the bytes of a C166 jmps instruction targeting an ECU address.
+/// It generates the segment and adds the offset.
+/// </summary>
 std::array<uint8_t, 4> EDC15FilePatch::buildJmps(size_t ecuAddress)
 {
     std::array<uint8_t, 4> instruction{};
-    // The 4 msbits represent the segment
-    uint8_t segment = static_cast<uint8_t>(ecuAddress >> 16);
 
-    instruction[0] = 0xFA; // jmps
-    instruction[1] = segment; // segment in ecu
-    instruction[2] = static_cast<uint8_t>(ecuAddress);
-    instruction[3] = static_cast<uint8_t>(ecuAddress >> 8);
+    instruction[0] = 0xFA;                                    // jmps
+    instruction[1] = static_cast<uint8_t>(ecuAddress >> 16);  // segment in ecu
+    instruction[2] = static_cast<uint8_t>(ecuAddress);        // offset low
+    instruction[3] = static_cast<uint8_t>(ecuAddress >> 8);   // offset high
 
     return instruction;
 }
@@ -95,27 +251,62 @@ void EDC15FilePatch::writeAt(size_t offset, std::span<const uint8_t> bytes) {
     std::copy(bytes.begin(), bytes.end(), _flash.begin() + offset);
 }
 
-void EDC15FilePatch::patchKWP2000CustomHandler(const std::filesystem::path& finalFile, const std::filesystem::path& handlerBin, size_t patchAddress)
+void EDC15FilePatch::replaceOriginaljumpsInCustomhandler(const std::vector<WrittenRange>& wr) {
+
+    // These are the jmpr that are moved into our handler and turned into jmps
+    auto overWrittenCmpNewJmpAddr = findPatternsInBounds("FA AA 01 FF", wr);
+    auto defaultTargetNewJmpAddr = findPatternsInBounds("FA BB 02 FF", wr);
+    auto nextHandlerNewJmpAddr = findPatternsInBounds("FA CC 03 FF", wr);
+}
+
+void EDC15FilePatch::patchKWP2000CustomHandler(
+    const std::filesystem::path& finalFile, const std::filesystem::path& handlerBin, size_t patchAddress, bool dryRun
+)
 {
     auto site = findHookSite();
 
     H86Interpreter h86Interpreter{ handlerBin };
-    std::vector<WrittenRange> wr = h86Interpreter.apply(_flash, H86Interpreter::OffsetType::OFFSET_NEGATIVE, EDC15File::flashToECUOffset, 0xC3);
+    std::vector<WrittenRange> wr = h86Interpreter.apply(
+        _flash, H86Interpreter::OffsetType::OFFSET_NEGATIVE, EDC15File::flashToECUOffset, 0xC3
+    );
 
     // TODO: find and replace in handler code
     // Overwritten jump addr
     // Overwritten default case addr
     // Branch the code following the handler processing
-    // Locate the struct containing all ecu specific data by using magic REPLACE_BLOCK_MAGIC in patch_preprocessor.h
     // Locate all the needed ram values by jumping into handler code
-    // Be sure to use wr to check we only write in code applied by our interpreter
+
+    REPLACE_BLOCK essentials = findEssentialsForHandler();
+
+    // Manually set constants for the C166 cpu
+    essentials.var_buffer = 0xD6E0;
+    essentials.max_read_ram = 60;
+    essentials.vin_addr = 0xC940;
+    essentials.tx_i = 0xC82A;
+
+    // Find the magic in the custom handler, within the ranges we just wrote
+    std::array<uint8_t, REPLACE_BLOCK_MAGIC_SIZE> magic{ REPLACE_BLOCK_MAGIC };
+    auto magicPos = findPatternsInBounds(containerToPatternByte(magic), wr);
+
+    replaceOriginaljumpsInCustomhandler(wr);
+
+    auto a = offsetof(REPLACE_BLOCK, tx_ptr);
+
+    // TODO: write `essentials` at magicPos[0] + REPLACE_BLOCK_MAGIC_SIZE, little-endian
 
     // Write the main jump to our handler
     writeAt(site.hookPosition, buildJmps(patchAddress));
 
     // Add some padding to be clean
-    std::array < uint8_t, 4 > padding{ 0xCC, 0x00, 0xCC, 0x00 };
-    writeAt(site.hookPosition + 4, padding);
+    std::array<uint8_t, 4> padding{ 0xCC, 0x00, 0xCC, 0x00 };
+    writeAt(site.hookPosition + JMPS_LEN, padding);
 
-    writeFile(finalFile, _flash);
+    // NOT FINISHED: the handler is grafted but none of its ECU-specific
+    // addresses are patched into it yet, so the result must not be flashed.
+    // Remove this once the REPLACE_BLOCK is written above.
+    throw std::runtime_error{ "patchKWP2000CustomHandler is incomplete: "
+                              "REPLACE_BLOCK is not written into the handler yet, refusing to save" };
+
+    if(!dryRun)
+        writeFile(finalFile, _flash);
 }

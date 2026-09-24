@@ -74,10 +74,12 @@ int main(int argc, char* argv[])
             }
 
 
+            bool shouldDryRun = interpreter.hasOption("--dry-run");
+
             try {
                 std::filesystem::path binaryFile{ *romOpt };
                 auto edc15 = EDC15FilePatch{ binaryFile };
-                edc15.patchKWP2000CustomHandler(binaryFile.replace_extension(".patched.bin"), *handlerOpt, patchAddress);
+                edc15.patchKWP2000CustomHandler(binaryFile.replace_extension(".patched.bin"), *handlerOpt, patchAddress, shouldDryRun);
                 return 0;
             }
             catch (std::exception& e) {
@@ -108,7 +110,7 @@ void printUsage(std::string_view errorMessage) {
     Logger::print("Usage: VAGEDC15Patch.exe <command> [options]");
     Logger::breakLine(1);
     Logger::print("Commands:");
-    Logger::print("  patch --rom <file> --handler <H86_file> --handler-address <hex-address>    Patch a binary file");
+    Logger::print("  patch --rom <file> --handler <H86_file> --handler-address <hex-address> [--dry-run]   Patch a binary file");
 
     Logger::breakLine(1);
     Logger::print("Examples:");

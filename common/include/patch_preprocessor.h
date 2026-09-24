@@ -5,21 +5,21 @@
 #define REPLACE_BLOCK_MAGIC_SIZE 8
 
 struct REPLACE_BLOCK {
-    /* +0  */ unsigned char  magic[8];    
+	uint8_t  magic[8];    
 
-    /* +8  */ unsigned int   base_ram_addr; /* 0xC820 */
-    /* +10 */ unsigned int   var_buffer;    /* 0xD6E0 */
-    /* +12 */ unsigned int   tx_i;          /* 0xC82A */
-    /* +14 */ unsigned int   vin;           /* 0xC940 */
-    /* +16 */ unsigned int   tx_ptr;        /* 0xCF9A */
-    /* +18 */ unsigned int   tx_end;        /* 0xCF9C */
-    /* +20 */ unsigned int   rx_ptr;        /* 0xD510 */
-    /* +22 */ unsigned int   ecu_src;       /* 0xC43C */
+	/*** Purely useful for the protocol ***/
+	uint16_t   tx_ptr;        /* 0xCF9A */
+	uint16_t   tx_end;        /* 0xCF9C */
+	uint16_t   rx_ptr;        /* 0xD510 */
+	uint16_t   ecu_src;       /* 0xC43C */
 
-    /* +24 */ unsigned char  max_read_ram;  /* 60 */
-    /* +25 */ unsigned char  c_sub[4];
-    /* +29 */ unsigned char  c_pos;
-    /* +30 */ unsigned char  pad;
+	/*** Fixed ram addresses ***/
+	uint16_t var_buffer;
+	uint16_t vin_addr;
+	uint16_t tx_i;
+
+	/*** Some settings ***/
+	uint16_t  max_read_ram;
 };
 
 #endif

@@ -1,6 +1,8 @@
 #pragma once
 
 #include "EDC15/EDC15File.h"
+#include "Core/ByteRange.h"
+#include "patch_preprocessor.h"
 
 #include <array>
 
@@ -14,12 +16,21 @@ public:
 	};
 
 	using EDC15File::EDC15File;
-	void patchKWP2000CustomHandler(const std::filesystem::path& finalFile, const std::filesystem::path& handlerBin, size_t patchAddress);
+	void patchKWP2000CustomHandler(const std::filesystem::path& finalFile, const std::filesystem::path& handlerBin, size_t patchAddress, bool dryRun = false);
 
 private:
+	size_t findUniquePattern(std::string_view pattern, size_t from, std::optional<size_t> max = std::nullopt, SearchDirection dir = SearchDirection::Forward) const;
+	size_t findPatternsInBounds(const std::vector<PatternByte>& pat, std::span<const WrittenRange> acceptedRanges);
+	size_t findPatternsInBounds(std::string_view pattern, std::span<const WrittenRange> acceptedRanges);
 	size_t relativeJumpToAddr(size_t jumpAddr) const;
+	size_t segmentJumpToAddr(size_t jumpAddr) const;
+	uint16_t getOperandUint16(size_t jumpAddr) const;
 	static std::array<uint8_t, 4> buildJmps(size_t ecuAddress);
 	void writeAt(size_t offset, std::span<const uint8_t> bytes);
+	void replaceOriginaljumpsInCustomhandler(const std::vector<WrittenRange>& wr);
 	HookSite findHookSite() const;
+	REPLACE_BLOCK findEssentialsForHandler() const;
 	void findKWP2000TimingsP();
+	size_t SID81HandlerComparison() const;
+	size_t SID81Calls(size_t sid81CmpAddr) const;
 };

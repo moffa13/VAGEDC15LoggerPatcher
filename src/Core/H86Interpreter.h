@@ -1,4 +1,7 @@
 #pragma once
+
+#include "Core/ByteRange.h"
+
 #include <filesystem>
 #include <charconv>
 #include <string_view>
@@ -6,7 +9,7 @@
 #include <vector>
 #include <format>
 #include <cstdint>
-struct WrittenRange { size_t offset; size_t size; };
+
 class H86Interpreter {
 public:
 	enum class OffsetType {
@@ -18,6 +21,7 @@ public:
 private:
 	template<typename N>
 	static void parse(std::string_view str, size_t start, size_t end, N& number, size_t lineN);
+	std::vector<WrittenRange> mergeWrittenRanges(std::vector<WrittenRange> wr);
 	std::filesystem::path _path;
 };
 

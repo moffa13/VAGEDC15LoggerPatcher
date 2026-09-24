@@ -11,10 +11,10 @@ FetchContent_Declare(vagedc15logger
 FetchContent_MakeAvailable(vagedc15logger)
 
 add_executable(VAGEDC15Patch
-	src/H86Interpreter.cpp
-	src/VAGEDC15Patch.cpp 
-	src/EDC15/EDC15FilePatch.cpp
 	common/src/VIN.c
+	src/VAGEDC15Patch.cpp 
+	src/Core/H86Interpreter.cpp
+	src/EDC15/EDC15FilePatch.cpp
 )
 
 

@@ -127,8 +127,47 @@ std::vector<WrittenRange> H86Interpreter::apply(std::vector<uint8_t>& flash, Off
 		lineN++;
 	}
 
-	return wr;
-	
+	return mergeWrittenRanges(std::move(wr));
 
+}
+
+/// <summary>
+/// Merge the whole ranges in few bigger contiguous ones
+/// Necessary because compilers, etc have a limit (for keil it's 16 bytes)
+/// </summary>
+/// <param name="wr"></param>
+/// <returns></returns>
+std::vector<WrittenRange> H86Interpreter::mergeWrittenRanges(std::vector<WrittenRange> wr)
+{
+
+	if (wr.size() <= 1) return wr;
+
+	std::vector<WrittenRange> merged;
+	merged.reserve(wr.size());
+
+	// Sort the offsets
+	std::sort(wr.begin(), wr.end(), [](const WrittenRange& a, const WrittenRange& b) {
+		return a.offset < b.offset;
+	});
+
+	WrittenRange curr = wr[0];
+	for (size_t i{ 1 }; i < wr.size(); i++) {
+	
+		const WrittenRange& next = wr[i];
+
+		if (curr.offset + curr.size == next.offset) { // Contiguous
+			curr.size += next.size;
+		}
+		else if(curr.offset + curr.size < next.offset){ // New segment
+			merged.push_back(curr);
+			curr = next;
+		}else { // Overlap
+			throw std::runtime_error{"Memory overlap, not implemented/allowed"};
+		}
+	}
+
+	merged.push_back(curr);
+
+	return merged;
 }
 
