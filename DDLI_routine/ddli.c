@@ -16,12 +16,12 @@ void clear_vars_for_logging(void);
 
 #define VAR_BUFFER     ((unsigned int near *)CFG.var_buffer)
 #define TX_I           (*(volatile unsigned char near *)CFG.tx_i)
-#define VIN_ADDR            ((unsigned char near *)CFG.vin_addr)
+#define VIN_ADDR       ((unsigned char near *)CFG.vin_addr)
 #define MAX_READ_RAM   (CFG.max_read_ram)
-#define TX      ((volatile unsigned char near *)(*(volatile unsigned int near *)CFG.tx_ptr))
-#define TX_END  (*(volatile unsigned int near *)CFG.tx_end)
-#define RX      ((volatile unsigned char near *)(*(volatile unsigned int near *)CFG.rx_ptr))
-#define ECU_SRC (*(volatile unsigned char near *)CFG.ecu_src)
+#define TX             ((volatile unsigned char near *)(*(volatile unsigned int near *)CFG.tx_ptr))
+#define TX_END         (*(volatile unsigned int near *)CFG.tx_end)
+#define RX             ((volatile unsigned char near *)(*(volatile unsigned int near *)CFG.rx_ptr))
+#define ECU_SRC        (*(volatile unsigned char near *)CFG.ecu_src)
 
 #define ERROR_SID 0x7F
 #define ERROR_INCORRECT_MESSAGE_LENGTH_OR_INVALID_FORMAT 0x13

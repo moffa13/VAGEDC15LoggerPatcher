@@ -27,7 +27,8 @@ private:
 	uint16_t getOperandUint16(size_t jumpAddr) const;
 	static std::array<uint8_t, 4> buildJmps(size_t ecuAddress);
 	void writeAt(size_t offset, std::span<const uint8_t> bytes);
-	void replaceOriginaljumpsInCustomhandler(const std::vector<WrittenRange>& wr);
+	void replaceOriginaljumpsInCustomhandler(const HookSite& hs, const std::vector<WrittenRange>& wr);
+	void writeEssentials(size_t magicPos, const REPLACE_BLOCK& essentials);
 	HookSite findHookSite() const;
 	REPLACE_BLOCK findEssentialsForHandler() const;
 	void findKWP2000TimingsP();

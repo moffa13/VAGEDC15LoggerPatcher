@@ -4,6 +4,7 @@
 
 #include <array>
 #include <optional>
+#include <cstring>
 
 namespace {
     // C166 instruction lengths, used when walking the SID dispatch table
@@ -251,12 +252,33 @@ void EDC15FilePatch::writeAt(size_t offset, std::span<const uint8_t> bytes) {
     std::copy(bytes.begin(), bytes.end(), _flash.begin() + offset);
 }
 
-void EDC15FilePatch::replaceOriginaljumpsInCustomhandler(const std::vector<WrittenRange>& wr) {
+void EDC15FilePatch::replaceOriginaljumpsInCustomhandler(const HookSite& hs, const std::vector<WrittenRange>& wr) {
 
     // These are the jmpr that are moved into our handler and turned into jmps
     auto overWrittenCmpNewJmpAddr = findPatternsInBounds("FA AA 01 FF", wr);
     auto defaultTargetNewJmpAddr = findPatternsInBounds("FA BB 02 FF", wr);
     auto nextHandlerNewJmpAddr = findPatternsInBounds("FA CC 03 FF", wr);
+
+    writeAt(overWrittenCmpNewJmpAddr, buildJmps(hs.overWrittenCmpJmpAddr + EDC15File::flashToECUOffset));
+    writeAt(defaultTargetNewJmpAddr, buildJmps(hs.defaultTargetAddr + EDC15File::flashToECUOffset));
+    writeAt(nextHandlerNewJmpAddr, buildJmps(hs.nextHandlerAddr + EDC15File::flashToECUOffset));
+}
+
+void EDC15FilePatch::writeEssentials(size_t magicPos, const REPLACE_BLOCK& essentials){
+
+    const size_t offset = magicPos + REPLACE_BLOCK_MAGIC_SIZE;
+    const size_t size = sizeof(essentials) - REPLACE_BLOCK_MAGIC_SIZE;
+
+    if (offset + size > _flash.size()) {
+        throw std::runtime_error{"Writing out of bounds while overwriting FCONST data"};
+    }
+
+    std::memcpy(
+        _flash.data() + offset,
+        reinterpret_cast<const uint8_t*>(&essentials) + REPLACE_BLOCK_MAGIC_SIZE,
+        size
+    );
+
 }
 
 void EDC15FilePatch::patchKWP2000CustomHandler(
@@ -270,12 +292,6 @@ void EDC15FilePatch::patchKWP2000CustomHandler(
         _flash, H86Interpreter::OffsetType::OFFSET_NEGATIVE, EDC15File::flashToECUOffset, 0xC3
     );
 
-    // TODO: find and replace in handler code
-    // Overwritten jump addr
-    // Overwritten default case addr
-    // Branch the code following the handler processing
-    // Locate all the needed ram values by jumping into handler code
-
     REPLACE_BLOCK essentials = findEssentialsForHandler();
 
     // Manually set constants for the C166 cpu
@@ -288,11 +304,9 @@ void EDC15FilePatch::patchKWP2000CustomHandler(
     std::array<uint8_t, REPLACE_BLOCK_MAGIC_SIZE> magic{ REPLACE_BLOCK_MAGIC };
     auto magicPos = findPatternsInBounds(containerToPatternByte(magic), wr);
 
-    replaceOriginaljumpsInCustomhandler(wr);
+    replaceOriginaljumpsInCustomhandler(site, wr);
 
-    auto a = offsetof(REPLACE_BLOCK, tx_ptr);
-
-    // TODO: write `essentials` at magicPos[0] + REPLACE_BLOCK_MAGIC_SIZE, little-endian
+    writeEssentials(magicPos, essentials);
 
     // Write the main jump to our handler
     writeAt(site.hookPosition, buildJmps(patchAddress));
@@ -301,11 +315,6 @@ void EDC15FilePatch::patchKWP2000CustomHandler(
     std::array<uint8_t, 4> padding{ 0xCC, 0x00, 0xCC, 0x00 };
     writeAt(site.hookPosition + JMPS_LEN, padding);
 
-    // NOT FINISHED: the handler is grafted but none of its ECU-specific
-    // addresses are patched into it yet, so the result must not be flashed.
-    // Remove this once the REPLACE_BLOCK is written above.
-    throw std::runtime_error{ "patchKWP2000CustomHandler is incomplete: "
-                              "REPLACE_BLOCK is not written into the handler yet, refusing to save" };
 
     if(!dryRun)
         writeFile(finalFile, _flash);
