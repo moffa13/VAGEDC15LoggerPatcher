@@ -79,11 +79,13 @@ int main(int argc, char* argv[])
             try {
                 std::filesystem::path binaryFile{ *romOpt };
                 auto edc15 = EDC15FilePatch{ binaryFile };
-                edc15.patchKWP2000CustomHandler(binaryFile.replace_extension(".patched.bin"), *handlerOpt, patchAddress, shouldDryRun);
+                auto newRomFilepath = std::filesystem::current_path() / binaryFile.filename().replace_extension(".patched.bin");
+                edc15.patchKWP2000CustomHandler(newRomFilepath, *handlerOpt, patchAddress, shouldDryRun);
+		        Logger::info("Successfully created the patched file at {}", newRomFilepath.string());
                 return 0;
             }
             catch (std::exception& e) {
-                Logger::error("An Error occured\n{}", e.what());
+                Logger::error("An Error occured: {}", e.what());
                 return 2;
             }
 
