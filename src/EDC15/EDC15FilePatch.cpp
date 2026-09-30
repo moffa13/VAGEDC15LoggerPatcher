@@ -319,3 +319,33 @@ void EDC15FilePatch::patchKWP2000CustomHandler(
     if(!dryRun)
         writeFile(finalFile, _flash);
 }
+
+std::string EDC15FilePatch::romInfos() const
+{
+    auto site = findHookSite();
+    REPLACE_BLOCK essentials = findEssentialsForHandler();
+
+    return std::format(
+        "HookSite:\n"
+        "  hookPosition:          0x{:X}\n"
+        "  nextHandlerAddr:       0x{:X}\n"
+        "  overWrittenCmpJmpAddr: 0x{:X}\n"
+        "  defaultTargetAddr:     0x{:X}\n"
+        "\n"
+        "REPLACE_BLOCK:\n"
+        "  tx_ptr:                0x{:04X}\n"
+        "  tx_end:                0x{:04X}\n"
+        "  rx_ptr:                0x{:04X}\n"
+        "  ecu_src:               0x{:04X}",
+
+        site.hookPosition,
+        site.nextHandlerAddr,
+        site.overWrittenCmpJmpAddr,
+        site.defaultTargetAddr,
+
+        essentials.tx_ptr,
+        essentials.tx_end,
+        essentials.rx_ptr,
+        essentials.ecu_src
+    );
+}

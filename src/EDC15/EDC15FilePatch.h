@@ -17,7 +17,7 @@ public:
 
 	using EDC15File::EDC15File;
 	void patchKWP2000CustomHandler(const std::filesystem::path& finalFile, const std::filesystem::path& handlerBin, size_t patchAddress, bool dryRun = false);
-
+	std::string romInfos() const;
 private:
 	size_t findUniquePattern(std::string_view pattern, size_t from, std::optional<size_t> max = std::nullopt, SearchDirection dir = SearchDirection::Forward) const;
 	size_t findPatternsInBounds(const std::vector<PatternByte>& pat, std::span<const WrittenRange> acceptedRanges);

@@ -91,6 +91,24 @@ int main(int argc, char* argv[])
 
             
         }
+        else if (interpreter.isCommand("rom-infos")) {
+            interpreter.addNeedsValue("rom");
+            auto romOpt = interpreter.getOption("rom");
+            if (!romOpt) {
+                printUsage("rom option is required and a valid file should be provided");
+                return 1;
+            }
+            try {
+                std::filesystem::path binaryFile{ *romOpt };
+                auto edc15 = EDC15FilePatch{ binaryFile };
+                Logger::info(edc15.romInfos());
+                return 0;
+            }
+            catch (std::exception& e) {
+                Logger::error("An Error occured: {}", e.what());
+                return 2;
+            }
+        }
         else {
             printUsage();
             return 1;
@@ -113,8 +131,10 @@ void printUsage(std::string_view errorMessage) {
     Logger::breakLine(1);
     Logger::print("Commands:");
     Logger::print("  patch --rom <file> --handler <H86_file> --handler-address <hex-address> [--dry-run]   Patch a binary file");
+    Logger::print("  rom-infos --rom <file> Get infos of a binary file (hook location, variables addresses, ...)");
 
     Logger::breakLine(1);
     Logger::print("Examples:");
     Logger::print("  VAGEDC15Logger.exe patch --rom 038906019NJ.bin --handler ddli.h86 --handler-address 0x8C420");
+    Logger::print("  VAGEDC15Logger.exe rom-infos --rom 038906019NJ.bin");
 }
