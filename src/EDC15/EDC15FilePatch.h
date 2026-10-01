@@ -17,6 +17,8 @@ public:
 
 	using EDC15File::EDC15File;
 	void patchKWP2000CustomHandler(const std::filesystem::path& finalFile, const std::filesystem::path& handlerBin, size_t patchAddress, bool dryRun = false);
+	HookSite findHookSite() const;
+	REPLACE_BLOCK findEssentialsForHandler() const;
 	std::string romInfos() const;
 private:
 	size_t findUniquePattern(std::string_view pattern, size_t from, std::optional<size_t> max = std::nullopt, SearchDirection dir = SearchDirection::Forward) const;
@@ -29,8 +31,7 @@ private:
 	void writeAt(size_t offset, std::span<const uint8_t> bytes);
 	void replaceOriginaljumpsInCustomhandler(const HookSite& hs, const std::vector<WrittenRange>& wr);
 	void writeEssentials(size_t magicPos, const REPLACE_BLOCK& essentials);
-	HookSite findHookSite() const;
-	REPLACE_BLOCK findEssentialsForHandler() const;
+
 	void findKWP2000TimingsP();
 	size_t SID81HandlerComparison() const;
 	size_t SID81Calls(size_t sid81CmpAddr) const;
