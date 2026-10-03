@@ -109,7 +109,7 @@ std::vector<WrittenRange> H86Interpreter::apply(std::vector<uint8_t>& flash, Off
 			if ((ot == OffsetType::OFFSET_NEGATIVE && offset > addr)
 				|| finalOffset + data.size() > flash.size()
 			)
-				throw std::runtime_error{ "Writing out of bounds of memory" };
+				throw std::runtime_error{ std::format("[H86Interpreter] Writing out of bounds of memory 0x{:05X} at line {}",  finalOffset, lineN) };
 			if (blankByte) {
 				auto begin = flash.begin() + finalOffset;
 				auto it = std::find_if(begin, begin + data.size(),

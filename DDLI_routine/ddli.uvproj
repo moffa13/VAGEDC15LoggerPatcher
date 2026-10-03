@@ -284,15 +284,15 @@
             <nConstSelection>1</nConstSelection>
             <NearDataString></NearDataString>
             <NearConstString></NearConstString>
-            <iStartStopString>0x000000 - 0x007FFF</iStartStopString>
+            <iStartStopString></iStartStopString>
             <InterruptVectorAddress></InterruptVectorAddress>
             <WarningLevel>2</WarningLevel>
             <DisableWarningNumbers></DisableWarningNumbers>
             <Assign></Assign>
             <Registerbank></Registerbank>
             <Reserve></Reserve>
-            <MiscControls></MiscControls>
-            <UserClasses>NCODE(0x8C420-0x8DFFF), FCONST(0x8E000-0x8E05F)
+            <MiscControls>CINITTAB (0x8C420-0x8C44F)</MiscControls>
+            <UserClasses>NDATA0(0xD6D8-0xD6DC), FCONST(0x8C450-0x8C49F), NCODE(0x8C4A0-0x8DFFF)
 </UserClasses>
             <UserSection></UserSection>
           </L166>

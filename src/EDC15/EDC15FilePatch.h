@@ -16,11 +16,12 @@ public:
 	};
 
 	using EDC15File::EDC15File;
-	void patchKWP2000CustomHandler(const std::filesystem::path& finalFile, const std::filesystem::path& handlerBin, size_t patchAddress, bool dryRun = false);
+	void patchKWP2000CustomHandler(const std::filesystem::path& finalFile, const std::filesystem::path& handlerBin, size_t patchAddress, std::string_view vin, bool dryRun = false);
 	HookSite findHookSite() const;
 	REPLACE_BLOCK findEssentialsForHandler() const;
 	std::string romInfos() const;
 private:
+	static void encryptEssentials(uint32_t h, REPLACE_BLOCK& essentials);
 	size_t findUniquePattern(std::string_view pattern, size_t from, std::optional<size_t> max = std::nullopt, SearchDirection dir = SearchDirection::Forward) const;
 	size_t findPatternsInBounds(const std::vector<PatternByte>& pat, std::span<const WrittenRange> acceptedRanges);
 	size_t findPatternsInBounds(std::string_view pattern, std::span<const WrittenRange> acceptedRanges);

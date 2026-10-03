@@ -14,7 +14,7 @@ uint32_t fnv1a(const uint8_t* data, uint16_t len, uint32_t h){
     return h;
 }
 
-/*static unsigned char k8(unsigned long h, unsigned char i) {
+uint8_t k8(uint32_t h, uint8_t i) {
     h = fnv1a(&i, 1, h);
-    return (unsigned char)(h ^ (h >> 8) ^ (h >> 16) ^ (h >> 24));
-}*/
+    return (uint8_t)(h ^ (h >> 8) ^ (h >> 16) ^ (h >> 24));
+}

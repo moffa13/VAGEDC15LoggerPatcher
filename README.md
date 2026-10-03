@@ -41,26 +41,56 @@ cmake -S . -B build -DFETCHCONTENT_SOURCE_DIR_VAGEDC15LOGGER=/path/to/VAGEDC15Lo
 > The command-line interface is not finalised yet.
 
 ```bash
-./VAGEDC15Patch <TODO>
+./VAGEDC15Patch.exe <command> [options]
 ```
+
+### Commands
+
+```text
+patch --rom <file> --handler <H86_file> --handler-address <hex-address> [--dry-run]
+    Patch a binary file.
+
+rom-infos --rom <file>
+    Get information about a binary file, including hook location and variable addresses.
+```
+
+### Examples
+
+```bash
+./VAGEDC15Patch.exe patch --rom 038906019NJ.bin --handler ddli.h86 --handler-address 0x8C420
+./VAGEDC15Patch.exe rom-infos --rom 038906019NJ.bin
+```
+
 
 ### What the patch does
 
 1. Locates the KWP2000 dispatcher in the ROM.
 2. Injects the `0x28` handler into free space.
 3. Hooks the dispatcher so service `0x28` is routed to the handler.
-4. Corrects the checksums so the ECU accepts the modified binary. <!-- TODO: confirm -->
+4. TODO: Corrects the checksums so the ECU accepts the modified binary.
 
 ### Supported software
 
 | Part number | Status |
 |---|---|
 | 038906019NJ | Tested |
+| 045906019BP | Tested | Same ram addr than 019NJ, untested on ECU
+| 038906019HK | Tested, working |
+| 038906012FK | Tested | Program gave no error but untested on ECU
 
-Other EDC15 software versions are untested — the dispatcher and free space are located per
+Other EDC15 software versions are untested — the dispatcher is located per
 binary, so a patch on an unknown version must be checked before flashing.
 
+There is a lot of chances that if it works on P+, VM and some different variations, it might work on all, just like multimap.
+
 ---
+
+
+## Checksum
+
+For now, the program is injected at 0xC420 in flash (0x8C420 in ECU)
+Most checksum programs don't make checksum for the 0x8000-0xFFFF range so it needs to be made manually
+Otherwise ECU won't respond after flashing
 
 ## Next steps
 

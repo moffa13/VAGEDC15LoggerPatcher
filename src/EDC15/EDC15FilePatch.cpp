@@ -1,6 +1,7 @@
 #include "EDC15FilePatch.h"
 #include "Core/H86Interpreter.h"
 #include "patch_preprocessor.h"
+#include "VIN.h"
 
 #include <array>
 #include <optional>
@@ -281,10 +282,26 @@ void EDC15FilePatch::writeEssentials(size_t magicPos, const REPLACE_BLOCK& essen
 
 }
 
+void EDC15FilePatch::encryptEssentials(uint32_t h, REPLACE_BLOCK& essentials) {
+    essentials.tx_ptr ^= k8(h, TX_PTR_UID);
+    //essentials.tx_end ^= k8(h, 1);
+    essentials.rx_ptr ^= k8(h, RX_PTR_UID);
+    essentials.var_buffer ^= k8(h, VAR_BUFFER_UID);
+    //essentials.ecu_src ^= k8(h, 1);
+}
+
 void EDC15FilePatch::patchKWP2000CustomHandler(
-    const std::filesystem::path& finalFile, const std::filesystem::path& handlerBin, size_t patchAddress, bool dryRun
+    const std::filesystem::path& finalFile, const std::filesystem::path& handlerBin, size_t patchAddress, std::string_view vin, bool dryRun
 )
 {
+
+    if (vin.size() != 17) {
+        throw std::runtime_error{"VIN is wrong"};
+    }
+
+
+    auto h = fnv1a(reinterpret_cast<const uint8_t*>(vin.data()), 17, 0xDEADBEEF);
+
     auto site = findHookSite();
 
     H86Interpreter h86Interpreter{ handlerBin };
@@ -299,6 +316,8 @@ void EDC15FilePatch::patchKWP2000CustomHandler(
     essentials.max_read_ram = 60;
     essentials.vin_addr = 0xC940;
     essentials.tx_i = 0xC82A;
+
+    encryptEssentials(h, essentials);
 
     // Find the magic in the custom handler, within the ranges we just wrote
     std::array<uint8_t, REPLACE_BLOCK_MAGIC_SIZE> magic{ REPLACE_BLOCK_MAGIC };

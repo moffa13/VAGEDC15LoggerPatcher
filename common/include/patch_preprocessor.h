@@ -4,6 +4,12 @@
 #define REPLACE_BLOCK_MAGIC { 0x8, 0x0, 0xF, 0xF, 0xA, 0x13, 0x26, 0x98}
 #define REPLACE_BLOCK_MAGIC_SIZE 8
 
+#define VAR_BUFFER_UID 0xBB
+#define TX_PTR_UID 0xF2
+#define TX_END_PTR_UID 0xA6
+#define RX_PTR_UID 0x42
+#define ECU_SRC_UID 0x9A
+
 struct REPLACE_BLOCK {
 	uint8_t  magic[8];    
 
@@ -20,6 +26,8 @@ struct REPLACE_BLOCK {
 
 	/*** Some settings ***/
 	uint16_t  max_read_ram;
+
+
 };
 
 #endif

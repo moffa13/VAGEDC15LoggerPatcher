@@ -14,13 +14,10 @@ void get_vars_for_logging(void);
 void send(unsigned char val);
 void clear_vars_for_logging(void);
 
-#define VAR_BUFFER     ((unsigned int near *)CFG.var_buffer)
 #define TX_I           (*(volatile unsigned char near *)CFG.tx_i)
 #define VIN_ADDR       ((unsigned char near *)CFG.vin_addr)
 #define MAX_READ_RAM   (CFG.max_read_ram)
-#define TX             ((volatile unsigned char near *)(*(volatile unsigned int near *)CFG.tx_ptr))
 #define TX_END         (*(volatile unsigned int near *)CFG.tx_end)
-#define RX             ((volatile unsigned char near *)(*(volatile unsigned int near *)CFG.rx_ptr))
 #define ECU_SRC        (*(volatile unsigned char near *)CFG.ecu_src)
 
 #define ERROR_SID 0x7F
@@ -75,6 +72,8 @@ void clear_vars_for_logging(void);
 			JMPS 0xCC, 0xFF03
 		#pragma ENDASM
 }
+ 
+
 
 static volatile const struct REPLACE_BLOCK far CFG = {
     REPLACE_BLOCK_MAGIC,
@@ -82,30 +81,27 @@ static volatile const struct REPLACE_BLOCK far CFG = {
     0xFFFF, 0xFFFF
 };
 
+volatile unsigned char near* g_rx_array;
+volatile unsigned char near* g_tx_array;
+volatile unsigned int near* g_var_array;
+
 void ddli(void){	
-	
-	unsigned long h = fnv1a(VIN_ADDR, 17, 0xDEADBEEF);
 	
 
 	
-	unsigned int near* var_array = VAR_BUFFER; // The buffer containing all the variables to log
+	unsigned long h = fnv1a(VIN_ADDR, 17, 0xDEADBEEF);
 	unsigned char sub;
-	unsigned char near* rx_array = RX;
 	int i = 0;
 	
-	if(h != 0x5B8EBCA1){
-		
-		send_error(ERROR_FUNCTION_NOT_SUPPORTED);
-		return;
-		
-	}
+	g_var_array = (unsigned int near *)(CFG.var_buffer ^ k8(h, VAR_BUFFER_UID)); // The buffer containing all the variables to log
+	g_rx_array = (unsigned char near *)*((volatile unsigned int near *)(CFG.rx_ptr ^ k8(h, RX_PTR_UID)));
+	g_tx_array = (unsigned char near *)*((volatile unsigned int near *)(CFG.tx_ptr ^ k8(h, TX_PTR_UID)));
 	
-	
-	sub = rx_array[RX_SUB_OFFSET];
+	sub = g_rx_array[RX_SUB_OFFSET];
 	TX_I = 0;
 	
-	if(var_array[0] == 0xFFFF){
-		var_array[0] = 0;
+	if(g_var_array[0] == 0xFFFF){
+		g_var_array[0] = 0;
 	}
 	
 	switch(sub)
@@ -129,8 +125,6 @@ void ddli(void){
 }
 
 void set_vars_for_logging(){
-		unsigned char near* rx_array = RX;
-		unsigned int near* var_array = VAR_BUFFER;
 		unsigned i = 0;
 		if (get_rx_data_size() & 1){
 			send_error(ERROR_INCORRECT_MESSAGE_LENGTH_OR_INVALID_FORMAT);
@@ -140,29 +134,27 @@ void set_vars_for_logging(){
 			send_error(ERROR_REQUEST_OUT_OF_RANGE);
 			return;
 		}
-		var_array[0] = get_rx_data_size() / 2;
+		g_var_array[0] = get_rx_data_size() / 2;
 		for(; i < get_rx_data_size(); i+=2){
-			var_array[1 + (i/2)] = (unsigned int)(rx_array[RX_DATA_START_OFFSET+i] << 8) + rx_array[RX_DATA_START_OFFSET+i+1];
+			g_var_array[1 + (i/2)] = (unsigned int)(g_rx_array[RX_DATA_START_OFFSET+i] << 8) + g_rx_array[RX_DATA_START_OFFSET+i+1];
 		}
 		send_success();
 		close();
 }
 
 void clear_vars_for_logging(){
-		unsigned int near* var_array = VAR_BUFFER;
 		unsigned i = 0;
-		for(; i < var_array[0]; i++){
-			var_array[1 + i] = 0;
+		for(; i < g_var_array[0]; i++){
+			g_var_array[1 + i] = 0;
 		}
-		var_array[0] = 0;
+		g_var_array[0] = 0;
 		send_success();
 		close();
 }
 
 void get_vars_for_logging(){
-		unsigned int near* var_array = VAR_BUFFER;
 		unsigned i = 0;
-		unsigned char var_size = (unsigned char)(var_array[0]);
+		unsigned char var_size = (unsigned char)(g_var_array[0]);
 		if (var_size == 0){
 			send_error(ERROR_CONDITIONS_NOT_CORRECT);
 			return;
@@ -170,7 +162,7 @@ void get_vars_for_logging(){
 		
 		send_success();
 		for(; i < var_size; i++){
-			unsigned int value = *((unsigned int near*)(var_array[1 + i]));
+			unsigned int value = *((unsigned int near*)(g_var_array[1 + i]));
 			send((unsigned char)(value >> 8));
 			send((unsigned char)(value));
 		}
@@ -178,43 +170,37 @@ void get_vars_for_logging(){
 }
 
 unsigned char get_rx_data_size(){
-	unsigned char near* rx_array = RX;
-	return (rx_array[0] & 0x3F) - 2;
+	return (g_rx_array[0] & 0x3F) - 2;
 }
 
 void send(unsigned char val){
-	unsigned char near* tx_array = TX;
 	// Format Source Target SID DATA
-	tx_array[3 + TX_I++] = val;
+	g_tx_array[3 + TX_I++] = val;
 }
 
 void send_success(){
-	unsigned char near* rx_array = RX;
-	send(rx_array[RX_SID_OFFSET] + 0x40);
+	send(g_rx_array[RX_SID_OFFSET] + 0x40);
 }
 
 void close(){
-	unsigned char near* tx_array = TX;
-	tx_array[0] = 0x80 | TX_I;
-	tx_array[1] = RX[2];
-	tx_array[2] = ECU_SRC;
+	g_tx_array[0] = 0x80 | TX_I;
+	g_tx_array[1] = g_rx_array[2];
+	g_tx_array[2] = ECU_SRC;
 	
-	TX_END = (unsigned int)(tx_array + TX_I + 3);
+	TX_END = (unsigned int)(g_tx_array + TX_I + 3);
 }
 
 void read_ram(){
 	
 	// Format Source Target 0x28 0x04 0x00 0xC8 0x28 0x02
-	unsigned char near* tx_array = TX;
-	unsigned char near* rx_array = RX;
 	
 	volatile unsigned char huge* addr = (volatile unsigned char huge*)(
-				((unsigned long)rx_array[RX_DATA_START_OFFSET] << 16)
-			| ((unsigned long)rx_array[RX_DATA_START_OFFSET + 1] << 8)
-			|  (unsigned long)rx_array[RX_DATA_START_OFFSET + 2]
+				((unsigned long)g_rx_array[RX_DATA_START_OFFSET] << 16)
+			| ((unsigned long)g_rx_array[RX_DATA_START_OFFSET + 1] << 8)
+			|  (unsigned long)g_rx_array[RX_DATA_START_OFFSET + 2]
 	);
 	
-	unsigned char read_size = rx_array[RX_DATA_START_OFFSET + 3];
+	unsigned char read_size = g_rx_array[RX_DATA_START_OFFSET + 3];
 	unsigned i;
 			
 	if(get_rx_data_size() != 4){
@@ -229,7 +215,7 @@ void read_ram(){
 	send_success();
 	for(i=0; i < read_size; i++){
 		//send(addr[i]); Send is not called for speed reasons
-		tx_array[4 + i] = addr[i]; // instead manipulate directly tx
+		g_tx_array[4 + i] = addr[i]; // instead manipulate directly tx
 	}
 	
 	TX_I += read_size;
@@ -238,9 +224,8 @@ void read_ram(){
 }
 
 void send_error(unsigned char errno){
-	unsigned char near* rx_array = RX;
 	send(ERROR_SID);
-	send(rx_array[RX_SID_OFFSET]);
+	send(g_rx_array[RX_SID_OFFSET]);
 	send(errno);
 	close();
 }

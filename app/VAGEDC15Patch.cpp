@@ -42,11 +42,13 @@ int main(int argc, char* argv[])
             interpreter.addNeedsValue("rom");
             interpreter.addNeedsValue("handler");
             interpreter.addNeedsValue("handler-address");
+            interpreter.addNeedsValue("vin");
 
             size_t patchAddress{ 0 };
 
             auto romOpt = interpreter.getOption("rom");
             auto handlerOpt = interpreter.getOption("handler");
+            auto vinOpt = interpreter.getOption("vin");
 
 
             try {
@@ -73,6 +75,11 @@ int main(int argc, char* argv[])
                 return 1;
             }
 
+            if (!vinOpt) {
+                printUsage("VIN option is required and a valid one should be provided (17 digits)");
+                return 1;
+            }
+
 
             bool shouldDryRun = interpreter.hasOption("--dry-run");
 
@@ -80,7 +87,7 @@ int main(int argc, char* argv[])
                 std::filesystem::path binaryFile{ *romOpt };
                 auto edc15 = EDC15FilePatch{ binaryFile };
                 auto newRomFilepath = std::filesystem::current_path() / binaryFile.filename().replace_extension(".patched.bin");
-                edc15.patchKWP2000CustomHandler(newRomFilepath, *handlerOpt, patchAddress, shouldDryRun);
+                edc15.patchKWP2000CustomHandler(newRomFilepath, *handlerOpt, patchAddress, *vinOpt, shouldDryRun);
 		        Logger::info("Successfully created the patched file at {}", newRomFilepath.string());
                 return 0;
             }
@@ -135,6 +142,6 @@ void printUsage(std::string_view errorMessage) {
 
     Logger::breakLine(1);
     Logger::print("Examples:");
-    Logger::print("  VAGEDC15Logger.exe patch --rom 038906019NJ.bin --handler ddli.h86 --handler-address 0x8C420");
-    Logger::print("  VAGEDC15Logger.exe rom-infos --rom 038906019NJ.bin");
+    Logger::print("  VAGEDC15Patch.exe patch --rom 038906019NJ.bin --handler ddli.h86 --handler-address 0x8C420");
+    Logger::print("  VAGEDC15Patch.exe rom-infos --rom 038906019NJ.bin");
 }
