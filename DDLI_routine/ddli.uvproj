@@ -291,8 +291,8 @@
             <Assign></Assign>
             <Registerbank></Registerbank>
             <Reserve></Reserve>
-            <MiscControls>CINITTAB (0x8C420-0x8C44F)</MiscControls>
-            <UserClasses>NDATA0(0xD6D8-0xD6DC), FCONST(0x8C450-0x8C49F), NCODE(0x8C4A0-0x8DFFF)
+            <MiscControls>NOINIT</MiscControls>
+            <UserClasses>NDATA0(0xD6D0-0xD6DD), FCONST(0x8C450-0x8C49F), NCODE(0x8C4A0-0x8DFFF)
 </UserClasses>
             <UserSection></UserSection>
           </L166>

@@ -2,8 +2,9 @@
 #include "EDC15/EDC15FilePatch.h"
 #include "Logging/Logger.h"
 #include <string_view>
-#include <charconv>
+#include <format>
 
+#define ECU_SPECIFIC_CONFIG_FILENAME "ecu_message_ram_mapping.txt"
 
 
 void printUsage(std::string_view errorMessage = "");
@@ -116,6 +117,26 @@ int main(int argc, char* argv[])
                 return 2;
             }
         }
+        else if (interpreter.isCommand("write-ecu-config")) {
+
+            // Usage VAGEDC15Logger.exe write-ecu-config <binary_file>
+
+            if (interpreter.countFreeArgs() != 1) {
+                printUsage("write-ecu-config takes exactly one argument: a binary file");
+                return 1;
+            }
+
+            std::string outputFile = std::format("./{}", ECU_SPECIFIC_CONFIG_FILENAME);
+
+            EDC15FilePatch edc15{ interpreter.freeArg(0) };
+
+            edc15.writeVagMessagesToFile(outputFile);
+
+            Logger::info("Config file successfully written next to VAGEDC15Logger.exe");
+            Logger::info("Please keep it there as it will be used for logging");
+
+            return 0;
+        }
         else {
             printUsage();
             return 1;
@@ -137,11 +158,13 @@ void printUsage(std::string_view errorMessage) {
     Logger::print("Usage: VAGEDC15Patch.exe <command> [options]");
     Logger::breakLine(1);
     Logger::print("Commands:");
-    Logger::print("  patch --rom <file> --handler <H86_file> --handler-address <hex-address> [--dry-run]   Patch a binary file");
-    Logger::print("  rom-infos --rom <file> Get infos of a binary file (hook location, variables addresses, ...)");
+    Logger::print("  patch --rom <file> --handler <H86_file> --handler-address <hex-address> [--dry-run]    Patch a binary file");
+    Logger::print("  rom-infos --rom <file>     Get infos of a binary file (hook location, variables addresses, ...)");
+    Logger::print("  write-ecu-config <binary-file>     Write ecu-specific config");
 
     Logger::breakLine(1);
     Logger::print("Examples:");
     Logger::print("  VAGEDC15Patch.exe patch --rom 038906019NJ.bin --handler ddli.h86 --handler-address 0x8C420");
     Logger::print("  VAGEDC15Patch.exe rom-infos --rom 038906019NJ.bin");
+    Logger::print("  VAGEDC15Patch.exe write-ecu-config 038906019NJ.bin");
 }

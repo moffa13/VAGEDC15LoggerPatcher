@@ -6,6 +6,9 @@
 #include <array>
 #include <optional>
 #include <cstring>
+#include <fstream>
+#include <tuple>
+#include "Core/BitArithmetics.h"
 
 namespace {
     // C166 instruction lengths, used when walking the SID dispatch table
@@ -294,13 +297,12 @@ void EDC15FilePatch::patchKWP2000CustomHandler(
     const std::filesystem::path& finalFile, const std::filesystem::path& handlerBin, size_t patchAddress, std::string_view vin, bool dryRun
 )
 {
-
     if (vin.size() != 17) {
         throw std::runtime_error{"VIN is wrong"};
     }
 
 
-    auto h = fnv1a(reinterpret_cast<const uint8_t*>(vin.data()), 17, 0xDEADBEEF);
+    auto h = fnv1a(reinterpret_cast<const uint8_t*>(vin.data()), 17, 0);
 
     auto site = findHookSite();
 
@@ -335,8 +337,12 @@ void EDC15FilePatch::patchKWP2000CustomHandler(
     writeAt(site.hookPosition + JMPS_LEN, padding);
 
 
-    if(!dryRun)
+
+    if (!dryRun) {
+        checksum();
         writeFile(finalFile, _flash);
+    }
+        
 }
 
 std::string EDC15FilePatch::romInfos() const
@@ -367,4 +373,128 @@ std::string EDC15FilePatch::romInfos() const
         essentials.rx_ptr,
         essentials.ecu_src
     );
+}
+
+// Find the most important map that maps VAG message number to ram address
+std::map<uint16_t, uint16_t> EDC15FilePatch::getMessageToRamAddrFromMap() {
+    std::map<uint16_t, uint16_t> messageLink;
+    size_t startOffset{ 0 };
+
+
+    auto potentialPositions = findPatterns("XX XX 04 00 05 00 0B 00 0C", startOffset);
+
+    for (auto pos : potentialPositions) {
+
+        // Map size is a word so should be on an even address
+        if (pos % 2 != 0) { startOffset = pos + 1; continue; }
+
+        const size_t posWord = pos / 2;
+        size_t mapSize = readWordAligned(posWord);
+
+        if (mapSize < 512 && _sizeAsWord >= posWord + 1 + mapSize * 2) {
+            for (size_t i{ posWord + 1 }; i < posWord + mapSize + 1; ++i) {
+                messageLink[readWordAligned(i)] = readWordAligned(i + mapSize);
+            }
+            return messageLink;
+        }
+        startOffset = pos + 1;
+    }
+
+    throw std::logic_error{ "No candidate for VAG message number translation found" };
+
+}
+
+void EDC15FilePatch::checksum()
+{
+
+    std::vector<std::tuple<uint32_t, uint32_t, size_t, size_t>> checksums;
+
+    checksums.emplace_back(0x00000000, 0x00000000, 0x00000, 0x08000);
+    checksums.emplace_back(0x20575354, 0x35504531, 0x08000, 0x10000);
+    checksums.emplace_back(0x00000000, 0xEFCD8631, 0x10000, 0x14000);
+    checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x14000, 0x4C000);
+    checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x6C000, 0x70000);
+    checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x70000, 0x70B80);
+    checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x70B80, 0x7C000);
+
+    for (const auto& i : checksums) {
+        auto endAddr = std::get<3>(i);
+        auto sum = checksum(std::get<0>(i), std::get<2>(i), endAddr);
+        if (sum != std::get<1>(i)) {
+            auto corr = correction(std::get<0>(i), std::get<2>(i), endAddr - 4, std::get<1>(i));
+            writeLittleEndian(endAddr - 4, static_cast<uint16_t>(corr >> 16));
+            writeLittleEndian(endAddr - 2, static_cast<uint16_t>(corr));
+        }
+    }
+
+}
+
+uint32_t EDC15FilePatch::checksum(uint32_t seed, size_t start, size_t stop)
+{
+    uint16_t r1, r6, r3, c;
+    size_t cur_pos;
+
+    cur_pos = start;
+
+    r1 = seed & 0xFFFF;
+    r6 = seed >> 16;
+    while (1) {
+        r3 = readWord(cur_pos); cur_pos += 2;
+        r1 = r1 ^ r3;
+        r1 = MemoryOperations::rolCarry(r1, r6, &c);
+        r3 = readWord(cur_pos); cur_pos += 2;
+        r6 = r6 - r3 - c;
+        r6 = r6 ^ r1;
+        if (cur_pos >= stop) {
+            return (((uint32_t)r6) << 16) + r1;
+        }
+        r3 = readWord(cur_pos); cur_pos += 2;
+        r1 = r1 - r3 - 1;
+        r1 += 0xDAAD;
+        r3 = readWord(cur_pos); cur_pos += 2;
+        r6 = r6 ^ r3;
+        r6 = MemoryOperations::ror(r6, r1);
+        if (cur_pos >= stop) {
+            return (((uint32_t)r6) << 16) + r1;
+        }
+    }
+
+    return 0;
+}
+
+uint32_t EDC15FilePatch::correction(uint32_t seed, size_t start, size_t stop, uint32_t result)
+{
+    uint16_t seed_r1, seed_r6, res_r1, res_r6, c;
+    uint32_t corr;
+
+    seed = checksum(seed, start, stop);
+
+    seed_r1 = seed & 0xFFFF;
+    seed_r6 = seed >> 16;
+
+    res_r1 = result & 0xFFFF;
+    res_r6 = result >> 16;
+
+    res_r6 = MemoryOperations::rolCarry(res_r6, res_r1, &c);
+    corr = res_r6 ^ seed_r6;
+    res_r1 = res_r1 - 0xDAAD;
+    corr += (seed_r1 - res_r1 - 1) << 16;
+
+    return corr;
+}
+
+
+void EDC15FilePatch::writeVagMessagesToFile(const std::filesystem::path& path)
+{
+    std::ofstream file{ path, std::ios::out | std::ios::trunc };
+    if (!file) {
+        throw std::runtime_error{ std::format("Cannot open {}", path.string()) };
+    }
+
+    auto VAGMessagesToRamAddr = getMessageToRamAddrFromMap();
+
+    for (const auto& [message, addr] : VAGMessagesToRamAddr) {
+        file << std::format("{:04X} {:04X}\n", message, addr);
+    }
+
 }

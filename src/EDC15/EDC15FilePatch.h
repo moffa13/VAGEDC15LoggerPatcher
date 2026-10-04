@@ -5,6 +5,10 @@
 #include "patch_preprocessor.h"
 
 #include <array>
+#include <map>
+#include <filesystem>
+#include <cstdint>
+
 
 class EDC15FilePatch : public EDC15File {
 public:
@@ -20,6 +24,8 @@ public:
 	HookSite findHookSite() const;
 	REPLACE_BLOCK findEssentialsForHandler() const;
 	std::string romInfos() const;
+	std::map<uint16_t, uint16_t> getMessageToRamAddrFromMap();
+	void writeVagMessagesToFile(const std::filesystem::path& path);
 private:
 	static void encryptEssentials(uint32_t h, REPLACE_BLOCK& essentials);
 	size_t findUniquePattern(std::string_view pattern, size_t from, std::optional<size_t> max = std::nullopt, SearchDirection dir = SearchDirection::Forward) const;
@@ -36,4 +42,8 @@ private:
 	void findKWP2000TimingsP();
 	size_t SID81HandlerComparison() const;
 	size_t SID81Calls(size_t sid81CmpAddr) const;
+
+	uint32_t correction(uint32_t seed, size_t start, size_t stop, uint32_t result);
+	uint32_t checksum(uint32_t seed, size_t start, size_t stop);
+	void checksum();
 };
