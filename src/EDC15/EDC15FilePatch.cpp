@@ -1,6 +1,7 @@
 #include "EDC15FilePatch.h"
 #include "Core/H86Interpreter.h"
 #include "patch_preprocessor.h"
+#include "Logging/Logger.h"
 #include "VIN.h"
 
 #include <array>
@@ -294,7 +295,7 @@ void EDC15FilePatch::encryptEssentials(uint32_t h, REPLACE_BLOCK& essentials) {
 }
 
 void EDC15FilePatch::patchKWP2000CustomHandler(
-    const std::filesystem::path& finalFile, const std::filesystem::path& handlerBin, size_t patchAddress, std::string_view vin, bool dryRun
+    const std::filesystem::path& finalFile, const std::filesystem::path& handlerBin, size_t patchAddress, std::string_view vin, bool shouldChecksum, bool dryRun
 )
 {
     if (vin.size() != 17) {
@@ -339,7 +340,19 @@ void EDC15FilePatch::patchKWP2000CustomHandler(
 
 
     if (!dryRun) {
-        checksum();
+
+        if (shouldChecksum) {
+            auto zones = checksum();
+            auto zonesAfterFix = checksum();
+            if (zonesAfterFix == 0) {
+                Logger::info("{} zones affected by the checksum, all checksums OK", zones);
+            }
+            else {
+                Logger::error("Checksum problem, {} zones still have bad checksum after correction", zonesAfterFix);
+            }
+        }
+        
+        
         writeFile(finalFile, _flash);
     }
         
@@ -404,8 +417,46 @@ std::map<uint16_t, uint16_t> EDC15FilePatch::getMessageToRamAddrFromMap() {
 
 }
 
-void EDC15FilePatch::checksum()
+size_t EDC15FilePatch::checksum()
 {
+
+    //seg010:000113E8       subc    r1, word_F8C0
+    //seg010:000113EC       subc    r6, word_F8C2
+    auto checksumTDI2000Addr = findPattern("32 F1 C0 F8 32 F6 C2 F8", 0, 0x4C000);
+
+
+    Logger::debug("Pattern for TDI2000 checksum was {} {}", checksumTDI2000Addr ? "found" : "not found", checksumTDI2000Addr ? std::to_string(*checksumTDI2000Addr) : "");
+
+    //seg010:00011472       calls   0, checksum_calculate
+    //seg010:00011476       cmp     DPP2, #35h; '5'
+    auto checksumTDI41V2Addr = findPattern("DA 00 84 15 46 02 35 00", 0, 0x4C000);
+    Logger::debug("Pattern for TDI41V2 checksum was {} {}", checksumTDI41V2Addr ? "found" : "not found", checksumTDI41V2Addr ? std::to_string(*checksumTDI41V2Addr) : "");
+    
+
+    auto tmp = _flash;
+
+    auto fix = checksumTDI41();
+    Logger::debug("Running checksumTDI41, {} fixed out of 13", fix);
+
+    _flash = tmp;
+
+    fix = checksumV2002();
+    Logger::debug("Running checksum2000, {} fixed out of 8", fix);
+
+    _flash = tmp;
+
+    fix = checksumTDI41V2();
+    Logger::debug("Running checksumTDI41V2, {} fixed out of 13", fix);
+
+    // Check here TDI41 or TDI2002
+    return 0;
+}
+
+size_t EDC15FilePatch::checksumTDI41()
+{
+
+    ChecksumResult finalResult{};
+    finalResult.fixNeeded = false;
 
     std::vector<std::tuple<uint32_t, uint32_t, size_t, size_t>> checksums;
 
@@ -426,16 +477,145 @@ void EDC15FilePatch::checksum()
     checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x70000, 0x70B80);
     checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x70B80, 0x7C000);
 
+    size_t zonesFixed{ 0 };
+
     for (const auto& i : checksums) {
-        auto endAddr = std::get<3>(i);
-        auto sum = checksum(std::get<0>(i), std::get<2>(i), endAddr);
+        if (readWord(std::get<3>(i) - 4) == 0xC3C3) {
+            continue;
+        }
+        auto res = checkAndFixChecksum(std::get<0>(i), std::get<2>(i), std::get<3>(i), std::get<1>(i));
+        
+        finalResult.validChecksumBlocks++;
+        zonesFixed += res.fixNeeded ? 1 : 0;
+        /*auto sum = checksum(std::get<0>(i), std::get<2>(i), endAddr);
         if (sum != std::get<1>(i)) {
             auto corr = correction(std::get<0>(i), std::get<2>(i), endAddr - 4, std::get<1>(i));
             writeLittleEndian(endAddr - 4, static_cast<uint16_t>(corr >> 16));
             writeLittleEndian(endAddr - 2, static_cast<uint16_t>(corr));
-        }
+            zonesFixed++;
+        }*/
     }
 
+    return zonesFixed;
+
+}
+
+size_t EDC15FilePatch::checksumTDI41V2()
+{
+
+    ChecksumResult finalResult{};
+    finalResult.fixNeeded = false;
+
+    std::vector<std::tuple<uint32_t, uint32_t, size_t, size_t>> checksums;
+
+    checksums.emplace_back(0x00000000, 0x00000000, 0x00000, 0x08000);
+    checksums.emplace_back(0x20575354, 0x35504531, 0x08000, 0x10000);
+    checksums.emplace_back(0x00000000, 0xEFCD8631, 0x10000, 0x14000);
+    checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x14000, 0x58000);
+
+    checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x58000, 0x58B80);
+    checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x58B80, 0x64000);
+
+    checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x64000, 0x70000);
+    checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x70000, 0x70B80);
+    checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x70B80, 0x7C000);
+
+    size_t zonesFixed{ 0 };
+
+    for (const auto& i : checksums) {
+        if (readWord(std::get<3>(i) - 4) == 0xC3C3) {
+            continue;
+        }
+        auto res = checkAndFixChecksum(std::get<0>(i), std::get<2>(i), std::get<3>(i), std::get<1>(i));
+
+        finalResult.validChecksumBlocks++;
+        zonesFixed += res.fixNeeded ? 1 : 0;
+    }
+
+    return zonesFixed;
+
+}
+
+size_t EDC15FilePatch::checksumV2002()
+{
+
+    size_t fixes{ 0 };
+    ChecksumResult res;
+
+    uint32_t b0 = checksum(0x00000000, 0x00000, 0x08000);
+    b0 = MemoryOperations::pack(MemoryOperations::lo(b0) - 0x79CF, MemoryOperations::hi(b0) - 0x1033);
+
+    uint32_t seedIn = MemoryOperations::pack(MemoryOperations::lo(b0) ^ 0xD565, MemoryOperations::hi(b0) + 0x308A);
+    
+    // First check
+    res = checkAndFixChecksum(seedIn, 0x08000, 0x10000, 0x35504531);
+    uint32_t acc = res.sum;
+    fixes += res.fixNeeded ? 1 : 0;
+
+    // r1=0x8631
+    // r6=0xEFCD
+    // acc = r6:r1
+    acc = 0xEFCD8631; // F8C4:F8C6                 
+
+    // In the file, checksum is done 0x4000 by 0x4000 from 0x14000 to 0x4C000 included
+    // But the last checksum is not used.
+    // This is equivalent to the line below of directly checksumming from 0x14000 to 0x48000
+    uint32_t mainChecksum = checksum(acc, 0x14000, 0x48000);
+
+
+    // revert mainChecksum here and add some things
+    {
+        uint16_t pHigh = MemoryOperations::hi(mainChecksum) + 0x2E0B ;   // F8C0 += 0x2E0B
+        uint16_t pLow = MemoryOperations::lo(mainChecksum) + 0x5219 ;   // F8C2 += 0x5219
+        mainChecksum = MemoryOperations::pack(pHigh, pLow);
+    }
+
+    // 2nd checksum
+    res = checkAndFixChecksum(mainChecksum, 0x70000, 0x70000 + 0x0B80, mainChecksum);
+    uint32_t ncs = res.sum;
+    fixes += res.fixNeeded ? 1 : 0;
+
+    //DPP0=0x34
+    std::array<uint32_t, 3> baseDPPs = { 0x3C, 0x38, 0x34 };
+
+    for (auto dpp : baseDPPs) {
+
+        uint32_t baseAddr = dpp * 0x4000 - 0x80000;
+
+        if (readWord(baseAddr) == 0xC3C3) continue;
+
+        // 50000 -> 50B80, 60000 -> 60B80, 70000 -> 70B80
+        res = checkAndFixChecksum(ncs, baseAddr, baseAddr + 0xB80, mainChecksum);
+        uint32_t ncs2 = res.sum;
+        fixes += res.fixNeeded ? 1 : 0;
+
+        // 50B80 -> 5C000, 60B80 -> 6C000, 70B80 -> 7C000
+        uint32_t seed = checksum(mainChecksum, baseAddr + 0xB80, baseAddr + 0xC000);
+
+        // 4C000 -> 50000, 5C000 -> 60000, 6C000 -> 70000
+        res = checkAndFixChecksum(seed, baseAddr - 0x4000, baseAddr, mainChecksum);
+        fixes += res.fixNeeded ? 1 : 0;
+
+    }
+
+    return fixes;
+
+}
+
+EDC15FilePatch::ChecksumResult EDC15FilePatch::checkAndFixChecksum(uint32_t seed, size_t start, size_t stop, uint32_t result) {
+
+    ChecksumResult res;
+    res.fixNeeded = false;
+
+    uint32_t acc = checksum(seed, start, stop);
+    if (acc != result) {
+        res.fixNeeded = 1;
+        auto corr = correction(seed, start, stop - 4, result);
+        writeLittleEndian(stop - 4, static_cast<uint16_t>(corr >> 16));
+        writeLittleEndian(stop - 2, static_cast<uint16_t>(corr));
+    }
+    res.sum = result;
+    return res;
 }
 
 uint32_t EDC15FilePatch::checksum(uint32_t seed, size_t start, size_t stop)

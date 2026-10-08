@@ -52,6 +52,9 @@ patch --rom <file> --handler <H86_file> --handler-address <hex-address> [--dry-r
 
 rom-infos --rom <file>
     Get information about a binary file, including hook location and variable addresses.
+
+write-ecu-config <binary-file>     
+    Write ecu-specific config
 ```
 
 ### Examples
@@ -59,6 +62,7 @@ rom-infos --rom <file>
 ```bash
 ./VAGEDC15Patch.exe patch --rom 038906019NJ.bin --handler ddli.h86 --handler-address 0x8C420
 ./VAGEDC15Patch.exe rom-infos --rom 038906019NJ.bin
+./VAGEDC15Patch.exe write-ecu-config 038906019NJ.bin
 ```
 
 
@@ -71,8 +75,8 @@ rom-infos --rom <file>
 
 ### Supported software
 
-| Part number | Status |
-|---|---|
+| Part number | Status | Additional Info
+|---|---|---|
 | 038906019NJ | Tested |
 | 045906019BP | Tested | Same ram addr than 019NJ, untested on ECU
 | 038906019HK | Tested, working |
@@ -94,8 +98,8 @@ Otherwise ECU won't respond after flashing
 
 ## Next steps
 
-Once the patched binary is flashed, generate the ECU config with the logger
-(`write-ecu-config`) and start logging — see the
+Once the patched binary is flashed, generate the ECU config with the
+(`write-ecu-config`) command and start logging — see the
 [VAGEDC15Logger README](https://github.com/moffa13/VAGEDC15Logger#usage).
 
 ---

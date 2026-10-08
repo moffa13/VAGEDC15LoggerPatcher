@@ -122,7 +122,7 @@ std::vector<WrittenRange> H86Interpreter::apply(std::vector<uint8_t>& flash, Off
 			}
 			wr.push_back({finalOffset, data.size()});
 			std::copy(data.begin(), data.end(), flash.begin() + finalOffset);
-			Logger::debug("[H86Interpreter] writing at offset 0x{:05X}", finalOffset);
+			Logger::trace("[H86Interpreter] writing at offset 0x{:05X}", finalOffset);
 		}
 		lineN++;
 	}

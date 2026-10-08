@@ -83,12 +83,13 @@ int main(int argc, char* argv[])
 
 
             bool shouldDryRun = interpreter.hasOption("--dry-run");
+            bool shouldChecksum = !interpreter.hasOption("no-checksum");
 
             try {
                 std::filesystem::path binaryFile{ *romOpt };
                 auto edc15 = EDC15FilePatch{ binaryFile };
                 auto newRomFilepath = std::filesystem::current_path() / binaryFile.filename().replace_extension(".patched.bin");
-                edc15.patchKWP2000CustomHandler(newRomFilepath, *handlerOpt, patchAddress, *vinOpt, shouldDryRun);
+                edc15.patchKWP2000CustomHandler(newRomFilepath, *handlerOpt, patchAddress, *vinOpt, shouldChecksum, shouldDryRun);
 		        Logger::info("Successfully created the patched file at {}", newRomFilepath.string());
                 return 0;
             }
@@ -137,6 +138,22 @@ int main(int argc, char* argv[])
 
             return 0;
         }
+        else if (interpreter.isCommand("checksum")) {
+
+            if (interpreter.countFreeArgs() != 1) {
+                printUsage("checksum takes exactly one argument: a binary file");
+                return 1;
+            }
+
+            std::string outputFile = std::format("./{}", ECU_SPECIFIC_CONFIG_FILENAME);
+
+            EDC15FilePatch edc15{ interpreter.freeArg(0) };
+
+            edc15.checksum();
+
+
+            return 0;
+        }
         else {
             printUsage();
             return 1;
@@ -158,7 +175,7 @@ void printUsage(std::string_view errorMessage) {
     Logger::print("Usage: VAGEDC15Patch.exe <command> [options]");
     Logger::breakLine(1);
     Logger::print("Commands:");
-    Logger::print("  patch --rom <file> --handler <H86_file> --handler-address <hex-address> [--dry-run]    Patch a binary file");
+    Logger::print("  patch --rom <file> --handler <H86_file> --handler-address <hex-address> [--dry-run] [--no-checksum]    Patch a binary file");
     Logger::print("  rom-infos --rom <file>     Get infos of a binary file (hook location, variables addresses, ...)");
     Logger::print("  write-ecu-config <binary-file>     Write ecu-specific config");
 
