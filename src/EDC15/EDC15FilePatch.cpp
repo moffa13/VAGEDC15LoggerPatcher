@@ -337,21 +337,12 @@ void EDC15FilePatch::patchKWP2000CustomHandler(
     std::array<uint8_t, 4> padding{ 0xCC, 0x00, 0xCC, 0x00 };
     writeAt(site.hookPosition + JMPS_LEN, padding);
 
-
+    Logger::info("Successfully patched the file with the custom handler");
 
     if (!dryRun) {
 
-        if (shouldChecksum) {
-            auto zones = checksum();
-            auto zonesAfterFix = checksum();
-            if (zonesAfterFix == 0) {
-                Logger::info("{} zones affected by the checksum, all checksums OK", zones);
-            }
-            else {
-                Logger::error("Checksum problem, {} zones still have bad checksum after correction", zonesAfterFix);
-            }
-        }
-        
+        if (shouldChecksum)
+            checksum();
         
         writeFile(finalFile, _flash);
     }
@@ -417,42 +408,46 @@ std::map<uint16_t, uint16_t> EDC15FilePatch::getMessageToRamAddrFromMap() {
 
 }
 
-size_t EDC15FilePatch::checksum()
+size_t EDC15FilePatch::checksum(std::optional<std::filesystem::path> path)
 {
 
-    //seg010:000113E8       subc    r1, word_F8C0
-    //seg010:000113EC       subc    r6, word_F8C2
-    auto checksumTDI2000Addr = findPattern("32 F1 C0 F8 32 F6 C2 F8", 0, 0x4C000);
+    auto type = getChecksumType();
 
+    ChecksumResult result{};
+    std::string algorithmUsed{};
 
-    Logger::debug("Pattern for TDI2000 checksum was {} {}", checksumTDI2000Addr ? "found" : "not found", checksumTDI2000Addr ? std::to_string(*checksumTDI2000Addr) : "");
+    if (type == ChecksumTYPE::TDI2002) {
+        result = checksumV2002();
+        algorithmUsed = "VAGTDI_V2002";
+    }
+    else if (type == ChecksumTYPE::TDI41) {
+        result = checksumTDI41();
+        algorithmUsed = "VAGTDI_V41";
+    }
+    else if (type == ChecksumTYPE::TDI41V2) {
+        result = checksumTDI41V2();
+        algorithmUsed = "VAGTDI_V41_V2";
+    }
+    else {
+        throw std::runtime_error{ "Unknown detected checksum" };
+    }
 
-    //seg010:00011472       calls   0, checksum_calculate
-    //seg010:00011476       cmp     DPP2, #35h; '5'
-    auto checksumTDI41V2Addr = findPattern("DA 00 84 15 46 02 35 00", 0, 0x4C000);
-    Logger::debug("Pattern for TDI41V2 checksum was {} {}", checksumTDI41V2Addr ? "found" : "not found", checksumTDI41V2Addr ? std::to_string(*checksumTDI41V2Addr) : "");
+    Logger::info("Running {} algorithm, total {} checksum block, {} need calculation, {} fixed.", algorithmUsed, result.computedBlocks, result.checksumBlocksThatAreChecked, result.fixNeeded);
+
+    if (result.fixNeeded == 0) {
+        Logger::info("The file already has its checksums correct, no change to the file was made.");
+    }
     
+    if (path) {
+        writeFile(*path, _flash);
+        Logger::info("File written at {}", path->string());
+    }
+        
 
-    auto tmp = _flash;
-
-    auto fix = checksumTDI41();
-    Logger::debug("Running checksumTDI41, {} fixed out of 13", fix);
-
-    _flash = tmp;
-
-    fix = checksumV2002();
-    Logger::debug("Running checksum2000, {} fixed out of 8", fix);
-
-    _flash = tmp;
-
-    fix = checksumTDI41V2();
-    Logger::debug("Running checksumTDI41V2, {} fixed out of 13", fix);
-
-    // Check here TDI41 or TDI2002
     return 0;
 }
 
-size_t EDC15FilePatch::checksumTDI41()
+EDC15FilePatch::ChecksumResult EDC15FilePatch::checksumTDI41()
 {
 
     ChecksumResult finalResult{};
@@ -477,30 +472,49 @@ size_t EDC15FilePatch::checksumTDI41()
     checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x70000, 0x70B80);
     checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x70B80, 0x7C000);
 
-    size_t zonesFixed{ 0 };
-
     for (const auto& i : checksums) {
         if (readWord(std::get<3>(i) - 4) == 0xC3C3) {
             continue;
         }
         auto res = checkAndFixChecksum(std::get<0>(i), std::get<2>(i), std::get<3>(i), std::get<1>(i));
         
-        finalResult.validChecksumBlocks++;
-        zonesFixed += res.fixNeeded ? 1 : 0;
-        /*auto sum = checksum(std::get<0>(i), std::get<2>(i), endAddr);
-        if (sum != std::get<1>(i)) {
-            auto corr = correction(std::get<0>(i), std::get<2>(i), endAddr - 4, std::get<1>(i));
-            writeLittleEndian(endAddr - 4, static_cast<uint16_t>(corr >> 16));
-            writeLittleEndian(endAddr - 2, static_cast<uint16_t>(corr));
-            zonesFixed++;
-        }*/
+        finalResult.computedBlocks++;
+        finalResult.checksumBlocksThatAreChecked++;
+        finalResult.fixNeeded += res.fixNeeded;
     }
 
-    return zonesFixed;
+    return finalResult;
 
 }
 
-size_t EDC15FilePatch::checksumTDI41V2()
+EDC15FilePatch::ChecksumTYPE EDC15FilePatch::getChecksumType() {
+    //seg010:000113E8       subc    r1, word_F8C0
+    //seg010:000113EC       subc    r6, word_F8C2
+    auto checksumTDI2000Addr = findPattern("32 F1 C0 F8 32 F6 C2 F8", 0, 0x4C000);
+
+
+    Logger::debug("Pattern for TDI2000 checksum was {} {}", checksumTDI2000Addr ? "found" : "not found", checksumTDI2000Addr ? std::to_string(*checksumTDI2000Addr) : "");
+
+    //seg010:00011472       calls   0, checksum_calculate
+    //seg010:00011476       cmp     DPP2, #35h; '5'
+    auto checksumTDI41V2Addr = findPattern("DA 00 84 15 46 02 35 00", 0, 0x4C000);
+    Logger::debug("Pattern for TDI41V2 checksum was {} {}", checksumTDI41V2Addr ? "found" : "not found", checksumTDI41V2Addr ? std::to_string(*checksumTDI41V2Addr) : "");
+
+    if (checksumTDI2000Addr && checksumTDI41V2Addr) {
+        throw std::logic_error{ "Multiple checksum pattern detected, unable to determine checksum to use" };
+    }
+    else if (checksumTDI2000Addr) {
+        return ChecksumTYPE::TDI2002;
+    }
+    else if (checksumTDI41V2Addr) {
+        return ChecksumTYPE::TDI41V2;
+    }
+    else {
+        return ChecksumTYPE::TDI41;
+    }
+}
+
+EDC15FilePatch::ChecksumResult EDC15FilePatch::checksumTDI41V2()
 {
 
     ChecksumResult finalResult{};
@@ -520,7 +534,6 @@ size_t EDC15FilePatch::checksumTDI41V2()
     checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x70000, 0x70B80);
     checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x70B80, 0x7C000);
 
-    size_t zonesFixed{ 0 };
 
     for (const auto& i : checksums) {
         if (readWord(std::get<3>(i) - 4) == 0xC3C3) {
@@ -528,39 +541,43 @@ size_t EDC15FilePatch::checksumTDI41V2()
         }
         auto res = checkAndFixChecksum(std::get<0>(i), std::get<2>(i), std::get<3>(i), std::get<1>(i));
 
-        finalResult.validChecksumBlocks++;
-        zonesFixed += res.fixNeeded ? 1 : 0;
+        finalResult.computedBlocks++;
+        finalResult.checksumBlocksThatAreChecked++;
+        finalResult.fixNeeded += res.fixNeeded;
     }
 
-    return zonesFixed;
+    return finalResult;
 
 }
 
-size_t EDC15FilePatch::checksumV2002()
+EDC15FilePatch::ChecksumResult EDC15FilePatch::checksumV2002()
 {
 
-    size_t fixes{ 0 };
-    ChecksumResult res;
+    ChecksumResult result{};
+    ChecksumResult tmpResult{};
 
     uint32_t b0 = checksum(0x00000000, 0x00000, 0x08000);
     b0 = MemoryOperations::pack(MemoryOperations::lo(b0) - 0x79CF, MemoryOperations::hi(b0) - 0x1033);
+    result.computedBlocks++;
 
     uint32_t seedIn = MemoryOperations::pack(MemoryOperations::lo(b0) ^ 0xD565, MemoryOperations::hi(b0) + 0x308A);
     
     // First check
-    res = checkAndFixChecksum(seedIn, 0x08000, 0x10000, 0x35504531);
-    uint32_t acc = res.sum;
-    fixes += res.fixNeeded ? 1 : 0;
+    tmpResult = checkAndFixChecksum(seedIn, 0x08000, 0x10000, 0x35504531);
+    result.computedBlocks++;
+    result.checksumBlocksThatAreChecked++;
+    result.fixNeeded += tmpResult.fixNeeded;
 
     // r1=0x8631
     // r6=0xEFCD
     // acc = r6:r1
-    acc = 0xEFCD8631; // F8C4:F8C6                 
+    uint32_t acc = 0xEFCD8631; // F8C4:F8C6                 
 
     // In the file, checksum is done 0x4000 by 0x4000 from 0x14000 to 0x4C000 included
     // But the last checksum is not used.
     // This is equivalent to the line below of directly checksumming from 0x14000 to 0x48000
     uint32_t mainChecksum = checksum(acc, 0x14000, 0x48000);
+    result.computedBlocks++;
 
 
     // revert mainChecksum here and add some things
@@ -571,9 +588,11 @@ size_t EDC15FilePatch::checksumV2002()
     }
 
     // 2nd checksum
-    res = checkAndFixChecksum(mainChecksum, 0x70000, 0x70000 + 0x0B80, mainChecksum);
-    uint32_t ncs = res.sum;
-    fixes += res.fixNeeded ? 1 : 0;
+    tmpResult = checkAndFixChecksum(mainChecksum, 0x70000, 0x70000 + 0x0B80, mainChecksum);
+    result.computedBlocks++;
+    result.checksumBlocksThatAreChecked++;
+    uint32_t ncs = tmpResult.sum;
+    result.fixNeeded += tmpResult.fixNeeded;
 
     //DPP0=0x34
     std::array<uint32_t, 3> baseDPPs = { 0x3C, 0x38, 0x34 };
@@ -585,20 +604,25 @@ size_t EDC15FilePatch::checksumV2002()
         if (readWord(baseAddr) == 0xC3C3) continue;
 
         // 50000 -> 50B80, 60000 -> 60B80, 70000 -> 70B80
-        res = checkAndFixChecksum(ncs, baseAddr, baseAddr + 0xB80, mainChecksum);
-        uint32_t ncs2 = res.sum;
-        fixes += res.fixNeeded ? 1 : 0;
+        tmpResult = checkAndFixChecksum(ncs, baseAddr, baseAddr + 0xB80, mainChecksum);
+        result.computedBlocks++;
+        result.checksumBlocksThatAreChecked++;
+        uint32_t ncs2 = tmpResult.sum;
+        result.fixNeeded += tmpResult.fixNeeded;;
 
         // 50B80 -> 5C000, 60B80 -> 6C000, 70B80 -> 7C000
         uint32_t seed = checksum(mainChecksum, baseAddr + 0xB80, baseAddr + 0xC000);
+        result.computedBlocks++;
 
         // 4C000 -> 50000, 5C000 -> 60000, 6C000 -> 70000
-        res = checkAndFixChecksum(seed, baseAddr - 0x4000, baseAddr, mainChecksum);
-        fixes += res.fixNeeded ? 1 : 0;
+        tmpResult = checkAndFixChecksum(seed, baseAddr - 0x4000, baseAddr, mainChecksum);
+        result.computedBlocks++;
+        result.checksumBlocksThatAreChecked++;
+        result.fixNeeded += tmpResult.fixNeeded;
 
     }
 
-    return fixes;
+    return result;
 
 }
 

@@ -21,8 +21,15 @@ public:
 
 	struct ChecksumResult {
 		size_t fixNeeded;
-		size_t validChecksumBlocks;
+		size_t computedBlocks;
+		size_t checksumBlocksThatAreChecked;
 		uint32_t sum;
+	};
+
+	enum class ChecksumTYPE {
+		TDI41,
+		TDI41V2,
+		TDI2002
 	};
 
 	using EDC15File::EDC15File;
@@ -35,10 +42,11 @@ public:
 	std::string romInfos() const;
 	std::map<uint16_t, uint16_t> getMessageToRamAddrFromMap();
 	void writeVagMessagesToFile(const std::filesystem::path& path);
-	size_t checksumV2002();
-	size_t checksumTDI41();
-	size_t checksumTDI41V2();
-	size_t checksum();
+	ChecksumResult checksumV2002();
+	ChecksumResult checksumTDI41();
+	ChecksumResult checksumTDI41V2();
+	size_t checksum(std::optional<std::filesystem::path> path = std::nullopt);
+	ChecksumTYPE getChecksumType();
 private:
 	static void encryptEssentials(uint32_t h, REPLACE_BLOCK& essentials);
 	size_t findUniquePattern(std::string_view pattern, size_t from, std::optional<size_t> max = std::nullopt, SearchDirection dir = SearchDirection::Forward) const;

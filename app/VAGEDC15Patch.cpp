@@ -140,16 +140,20 @@ int main(int argc, char* argv[])
         }
         else if (interpreter.isCommand("checksum")) {
 
+            interpreter.addNeedsValue("out");
+            auto romOpt = interpreter.getOption("out");
+
             if (interpreter.countFreeArgs() != 1) {
-                printUsage("checksum takes exactly one argument: a binary file");
+                printUsage("checksum takes exactly one free argument: a binary file");
                 return 1;
             }
+            
 
             std::string outputFile = std::format("./{}", ECU_SPECIFIC_CONFIG_FILENAME);
 
             EDC15FilePatch edc15{ interpreter.freeArg(0) };
 
-            edc15.checksum();
+            edc15.checksum(romOpt);
 
 
             return 0;
@@ -177,11 +181,13 @@ void printUsage(std::string_view errorMessage) {
     Logger::print("Commands:");
     Logger::print("  patch --rom <file> --handler <H86_file> --handler-address <hex-address> [--dry-run] [--no-checksum]    Patch a binary file");
     Logger::print("  rom-infos --rom <file>     Get infos of a binary file (hook location, variables addresses, ...)");
+    Logger::print("  checksum <binary-file> [--out <file>]   Calculate the checksum of the EDC15 File and write it with the <out> option");
     Logger::print("  write-ecu-config <binary-file>     Write ecu-specific config");
 
     Logger::breakLine(1);
     Logger::print("Examples:");
     Logger::print("  VAGEDC15Patch.exe patch --rom 038906019NJ.bin --handler ddli.h86 --handler-address 0x8C420");
     Logger::print("  VAGEDC15Patch.exe rom-infos --rom 038906019NJ.bin");
+    Logger::print("  VAGEDC15Patch.exe checksum 038906019NJ.bin --out 038906019NJ.cs.bin");
     Logger::print("  VAGEDC15Patch.exe write-ecu-config 038906019NJ.bin");
 }
