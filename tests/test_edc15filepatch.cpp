@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include "EDC15/EDC15FilePatch.h"
+#include "EDC15/EDC15File.h"
 #include <map>
 
 class EDC15FileTest : public ::testing::TestWithParam<const char*> {
@@ -13,7 +14,8 @@ TEST_P(EDC15FileTest, TableCoherente)
 {
     if (!std::filesystem::exists(path())) GTEST_SKIP();
 
-    EDC15FilePatch f{ path() };
+    EDC15File file{ path() };
+    EDC15FilePatch f{ file };
     auto map = f.getMessageToRamAddrFromMap();
 
     ASSERT_FALSE(map.empty());
@@ -26,7 +28,8 @@ TEST_P(EDC15FileTest, TableCoherente)
 TEST(EDC15FileTest, CheckMessageToRamAddrFound019NJ)
 {
 
-    EDC15FilePatch f{ std::string{ TEST_DATA_DIR } + "/" + "binaries/038906019NJ.bin" };
+    EDC15File file{ std::string{ TEST_DATA_DIR } + "/" + "binaries/038906019NJ.bin" };
+    EDC15FilePatch f{ file };
     auto map = f.getMessageToRamAddrFromMap();
 
     EXPECT_EQ(map.size(), 266u);
@@ -36,8 +39,8 @@ TEST(EDC15FileTest, CheckMessageToRamAddrFound019NJ)
 
 TEST(EDC15FileTest, CheckMessageToRamAddrFound012FK)
 {
-
-    EDC15FilePatch f{ std::string{ TEST_DATA_DIR } + "/" + "binaries/012fk.bin" };
+    EDC15File file{ std::string{ TEST_DATA_DIR } + "/" + "binaries/012fk.bin" };
+    EDC15FilePatch f{ file };
     auto map = f.getMessageToRamAddrFromMap();
 
     EXPECT_EQ(map.size(), 208);
@@ -52,7 +55,8 @@ INSTANTIATE_TEST_SUITE_P(Dumps, EDC15FileTest,
 
 TEST(EDC15FilePatchTest, CheckOkHookSiteAndEssentialRamAddrFor019NJ)
 {
-    EDC15FilePatch f{ std::string{ TEST_DATA_DIR } + "/binaries/038906019NJ.bin" };
+    EDC15File file{ std::string{ TEST_DATA_DIR } + "/binaries/038906019NJ.bin" };
+    EDC15FilePatch f{ file };
 
     const auto hook = f.findHookSite();
     EXPECT_EQ(hook.hookPosition, 0x346CA);
@@ -69,7 +73,8 @@ TEST(EDC15FilePatchTest, CheckOkHookSiteAndEssentialRamAddrFor019NJ)
 
 TEST(EDC15FilePatchTest, CheckOkHookSiteAndEssentialRamAddrFor019HK)
 {
-    EDC15FilePatch f{ std::string{ TEST_DATA_DIR } + "/binaries/038906019HK.bin" };
+    EDC15File file{ std::string{ TEST_DATA_DIR } + "/binaries/038906019HK.bin" };
+    EDC15FilePatch f{ file };
 
     const auto hook = f.findHookSite();
     EXPECT_EQ(hook.hookPosition, 0x33ED4);
