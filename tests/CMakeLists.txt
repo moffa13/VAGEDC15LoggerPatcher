@@ -12,7 +12,7 @@ add_executable(
     test_edc15filepatch.cpp
 )
 
-target_link_libraries(tests PRIVATE vagedc15loggercore VAGEDC15PatchCore GTest::gtest_main)
+target_link_libraries(tests PRIVATE vagedc15core VAGEDC15PatchCore GTest::gtest_main)
 
 
 target_compile_definitions(tests PRIVATE

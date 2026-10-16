@@ -7,8 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 add_executable(VAGEDC15LoggerPatcher VAGEDC15Patch.cpp)
 
 target_include_directories(VAGEDC15LoggerPatcher PRIVATE .)
-target_link_libraries(VAGEDC15LoggerPatcher PRIVATE VAGEDC15PatchCore)
-target_link_libraries(VAGEDC15LoggerPatcher PRIVATE vagedc15loggercore)
+target_link_libraries(VAGEDC15LoggerPatcher PRIVATE VAGEDC15PatchCore vagedc15core VAGEDC15ChecksumCore)
 
 
 

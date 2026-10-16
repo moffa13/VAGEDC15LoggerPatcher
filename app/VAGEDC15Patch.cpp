@@ -1,5 +1,6 @@
 #include "Core/CommandInterpreter.h"
 #include "EDC15/EDC15FilePatch.h"
+#include "EDC15/EDC15Checksum.h"
 #include "Logging/Logger.h"
 #include <string_view>
 #include <format>
@@ -87,9 +88,11 @@ int main(int argc, char* argv[])
 
             try {
                 std::filesystem::path binaryFile{ *romOpt };
-                auto edc15 = EDC15FilePatch{ binaryFile };
+
+                EDC15File edc15File{ binaryFile };
+                EDC15FilePatch edc15Patch{ edc15File };
                 auto newRomFilepath = std::filesystem::current_path() / binaryFile.filename().replace_extension(".patched.bin");
-                edc15.patchKWP2000CustomHandler(newRomFilepath, *handlerOpt, patchAddress, *vinOpt, shouldChecksum, shouldDryRun);
+                edc15Patch.patchKWP2000CustomHandler(newRomFilepath, *handlerOpt, patchAddress, *vinOpt, shouldChecksum, shouldDryRun);
 		        Logger::info("Successfully created the patched file at {}", newRomFilepath.string());
                 return 0;
             }
@@ -109,8 +112,9 @@ int main(int argc, char* argv[])
             }
             try {
                 std::filesystem::path binaryFile{ *romOpt };
-                auto edc15 = EDC15FilePatch{ binaryFile };
-                Logger::info(edc15.romInfos());
+                EDC15File edc15File{ binaryFile };
+                EDC15FilePatch edc15Patch{ edc15File };
+                Logger::info(edc15Patch.romInfos());
                 return 0;
             }
             catch (std::exception& e) {
@@ -129,9 +133,11 @@ int main(int argc, char* argv[])
 
             std::string outputFile = std::format("./{}", ECU_SPECIFIC_CONFIG_FILENAME);
 
-            EDC15FilePatch edc15{ interpreter.freeArg(0) };
+            EDC15File edc15File{ interpreter.freeArg(0) };
 
-            edc15.writeVagMessagesToFile(outputFile);
+            EDC15FilePatch edc15Patch{ edc15File };
+
+            edc15Patch.writeVagMessagesToFile(outputFile);
 
             Logger::info("Config file successfully written next to VAGEDC15Logger.exe");
             Logger::info("Please keep it there as it will be used for logging");
@@ -151,9 +157,11 @@ int main(int argc, char* argv[])
 
             std::string outputFile = std::format("./{}", ECU_SPECIFIC_CONFIG_FILENAME);
 
-            EDC15FilePatch edc15{ interpreter.freeArg(0) };
+            EDC15File edc15File{ interpreter.freeArg(0) };
 
-            edc15.checksum(romOpt);
+            EDC15Checksum edc15Checksum{ edc15File };
+
+            edc15Checksum.checksum(romOpt);
 
 
             return 0;

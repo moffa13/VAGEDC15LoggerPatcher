@@ -2,6 +2,7 @@
 #include "Core/H86Interpreter.h"
 #include "patch_preprocessor.h"
 #include "Logging/Logger.h"
+#include "EDC15/EDC15Checksum.h"
 #include "VIN.h"
 
 #include <array>
@@ -20,10 +21,15 @@ namespace {
     constexpr size_t OPERAND16_INSTR_LEN = 4;  // <op> <op> LL HH
 }
 
+EDC15FilePatch::EDC15FilePatch(EDC15File& file) : _file(file)
+{
+
+}
+
 void EDC15FilePatch::findKWP2000TimingsP() {
     // Yet to be done, unnecessary to make it work
 
-    /*auto movE404 = findPatterns("46 XX 2E 00 ED XX", 0);
+    /*auto movE404 = _file._file.findPatterns("46 XX 2E 00 ED XX", 0);
     int t = 0xFF;*/
 }
 
@@ -37,7 +43,7 @@ void EDC15FilePatch::findKWP2000TimingsP() {
 /// <returns>The offset of the unique pattern found</returns>
 /// <exception cref="std::runtime_error">Thrown if the pattern is missing or ambiguous.</exception>
 size_t EDC15FilePatch::findUniquePattern(std::string_view pattern, size_t from, std::optional<size_t> to, SearchDirection dir) const {
-    auto patterns = findPatterns(pattern, from, to, dir);
+    auto patterns = _file.findPatterns(pattern, from, to, dir);
     if (patterns.empty()) {
         throw std::runtime_error{ "Pattern for hook was not found" };
     }
@@ -81,7 +87,7 @@ EDC15FilePatch::HookSite EDC15FilePatch::findHookSite() const {
     size_t SID81CallsAddr = SID81Calls(SID81HandlerCMPAddr);
 
     // Walk back from the SID 0x81 handler to the last "cmpb rl4, #XXh" of the table
-    auto lastCmpPattern = findPattern("47 F8", SID81CallsAddr, SID81HandlerCMPAddr, SearchDirection::Backward);
+    auto lastCmpPattern = _file.findPattern("47 F8", SID81CallsAddr, SID81HandlerCMPAddr, SearchDirection::Backward);
 
     if (!lastCmpPattern)
         throw std::runtime_error{ "Cannot find last cmpb, this error is unlikely to happen" };
@@ -140,7 +146,7 @@ REPLACE_BLOCK EDC15FilePatch::findEssentialsForHandler() const {
 /// <returns></returns>
 size_t EDC15FilePatch::findPatternsInBounds(std::string_view pattern, std::span<const WrittenRange> acceptedRanges)
 {
-    auto pat = parsePattern(pattern);
+    auto pat = _file.parsePattern(pattern);
     return findPatternsInBounds(pat, acceptedRanges);
 }
 
@@ -153,7 +159,7 @@ size_t EDC15FilePatch::findPatternsInBounds(const std::vector<PatternByte>& pat,
     std::vector<size_t> acceptedFoundPatterns;
 
     for (const auto& r : acceptedRanges) {
-        auto foundPatterns = findPatterns(pat, r.offset, r.offset + r.size);
+        auto foundPatterns = _file.findPatterns(pat, r.offset, r.offset + r.size);
         acceptedFoundPatterns.insert(acceptedFoundPatterns.end(), foundPatterns.begin(), foundPatterns.end());
     }
 
@@ -173,14 +179,14 @@ size_t EDC15FilePatch::findPatternsInBounds(const std::vector<PatternByte>& pat,
 /// Thrown if the instruction is truncated, or if the target falls outside the flash.
 /// </exception>
 size_t EDC15FilePatch::relativeJumpToAddr(size_t jumpAddr) const {
-    if (jumpAddr + JMPR_LEN > _flash.size())
+    if (jumpAddr + JMPR_LEN > _file.getRealFlashSize())
         throw std::runtime_error{ std::format(
             "Truncated JMPR at 0x{:05X}: instruction extends past end of flash", jumpAddr) };
 
-    int8_t displacement = static_cast<int8_t>(_flash[jumpAddr + 1]);
+    int8_t displacement = static_cast<int8_t>(_file._flash[jumpAddr + 1]);
     ptrdiff_t target = static_cast<ptrdiff_t>(jumpAddr) + static_cast<ptrdiff_t>(JMPR_LEN) + 2 * static_cast<ptrdiff_t>(displacement);
 
-    if (target < 0 || static_cast<size_t>(target) >= _flash.size())
+    if (target < 0 || static_cast<size_t>(target) >= _file._flash.size())
         throw std::runtime_error{ std::format(
             "JMPR at 0x{:05X} targets 0x{:X}, outside the flash", jumpAddr, target) };
 
@@ -197,12 +203,12 @@ size_t EDC15FilePatch::relativeJumpToAddr(size_t jumpAddr) const {
 /// Thrown if the instruction is truncated, or if the target falls outside the flash.
 /// </exception>
 size_t EDC15FilePatch::segmentJumpToAddr(size_t jumpAddr) const {
-    if (jumpAddr + JMPS_LEN > _flash.size())
+    if (jumpAddr + JMPS_LEN > _file._flash.size())
         throw std::runtime_error{ std::format(
             "Truncated JMPS/CALLS at 0x{:05X}: instruction extends past end of flash", jumpAddr) };
 
-    uint8_t  segment = _flash[jumpAddr + 1];
-    uint16_t offset = static_cast<uint16_t>(_flash[jumpAddr + 3] << 8 | _flash[jumpAddr + 2]);
+    uint8_t  segment = _file._flash[jumpAddr + 1];
+    uint16_t offset = static_cast<uint16_t>(_file._flash[jumpAddr + 3] << 8 | _file._flash[jumpAddr + 2]);
     size_t   ecuAddr = static_cast<size_t>(segment) << 16 | offset;
 
     if (ecuAddr < EDC15File::flashToECUOffset)
@@ -212,7 +218,7 @@ size_t EDC15FilePatch::segmentJumpToAddr(size_t jumpAddr) const {
 
     size_t fileOffset = ecuAddr - EDC15File::flashToECUOffset;
 
-    if (fileOffset >= _flash.size())
+    if (fileOffset >= _file._flash.size())
         throw std::runtime_error{ std::format(
             "JMPS/CALLS at 0x{:05X} targets ECU address 0x{:05X}, past end of flash",
             jumpAddr, ecuAddr) };
@@ -228,11 +234,11 @@ size_t EDC15FilePatch::segmentJumpToAddr(size_t jumpAddr) const {
 /// <returns>The 16-bit operand.</returns>
 /// <exception cref="std::runtime_error">Thrown if the instruction is truncated.</exception>
 uint16_t EDC15FilePatch::getOperandUint16(size_t instrAddr) const {
-    if (instrAddr + OPERAND16_INSTR_LEN > _flash.size())
+    if (instrAddr + OPERAND16_INSTR_LEN > _file._flash.size())
         throw std::runtime_error{ std::format(
             "Truncated instruction at 0x{:05X}: operand extends past end of flash", instrAddr) };
 
-    return static_cast<uint16_t>(_flash[instrAddr + 3] << 8 | _flash[instrAddr + 2]);
+    return static_cast<uint16_t>(_file._flash[instrAddr + 3] << 8 | _file._flash[instrAddr + 2]);
 }
 
 /// <summary>
@@ -252,9 +258,9 @@ std::array<uint8_t, 4> EDC15FilePatch::buildJmps(size_t ecuAddress)
 }
 
 void EDC15FilePatch::writeAt(size_t offset, std::span<const uint8_t> bytes) {
-    if (offset + bytes.size() > _flash.size())
+    if (offset + bytes.size() > _file._flash.size())
         throw std::runtime_error{ "The patch address is outside of the EDC15 flash bounds" };
-    std::copy(bytes.begin(), bytes.end(), _flash.begin() + offset);
+    std::copy(bytes.begin(), bytes.end(), _file._flash.begin() + offset);
 }
 
 void EDC15FilePatch::replaceOriginaljumpsInCustomhandler(const HookSite& hs, const std::vector<WrittenRange>& wr) {
@@ -274,12 +280,12 @@ void EDC15FilePatch::writeEssentials(size_t magicPos, const REPLACE_BLOCK& essen
     const size_t offset = magicPos + REPLACE_BLOCK_MAGIC_SIZE;
     const size_t size = sizeof(essentials) - REPLACE_BLOCK_MAGIC_SIZE;
 
-    if (offset + size > _flash.size()) {
+    if (offset + size > _file._flash.size()) {
         throw std::runtime_error{"Writing out of bounds while overwriting FCONST data"};
     }
 
     std::memcpy(
-        _flash.data() + offset,
+        _file._flash.data() + offset,
         reinterpret_cast<const uint8_t*>(&essentials) + REPLACE_BLOCK_MAGIC_SIZE,
         size
     );
@@ -309,7 +315,7 @@ void EDC15FilePatch::patchKWP2000CustomHandler(
 
     H86Interpreter h86Interpreter{ handlerBin };
     std::vector<WrittenRange> wr = h86Interpreter.apply(
-        _flash, H86Interpreter::OffsetType::OFFSET_NEGATIVE, EDC15File::flashToECUOffset, 0xC3
+        _file._flash, H86Interpreter::OffsetType::OFFSET_NEGATIVE, EDC15File::flashToECUOffset, 0xC3
     );
 
     REPLACE_BLOCK essentials = findEssentialsForHandler();
@@ -324,7 +330,7 @@ void EDC15FilePatch::patchKWP2000CustomHandler(
 
     // Find the magic in the custom handler, within the ranges we just wrote
     std::array<uint8_t, REPLACE_BLOCK_MAGIC_SIZE> magic{ REPLACE_BLOCK_MAGIC };
-    auto magicPos = findPatternsInBounds(containerToPatternByte(magic), wr);
+    auto magicPos = findPatternsInBounds(_file.containerToPatternByte(magic), wr);
 
     replaceOriginaljumpsInCustomhandler(site, wr);
 
@@ -341,10 +347,12 @@ void EDC15FilePatch::patchKWP2000CustomHandler(
 
     if (!dryRun) {
 
-        if (shouldChecksum)
-            checksum();
+        if (shouldChecksum) {
+
+        }
+            
         
-        writeFile(finalFile, _flash);
+        _file.writeFile(finalFile);
     }
         
 }
@@ -385,7 +393,7 @@ std::map<uint16_t, uint16_t> EDC15FilePatch::getMessageToRamAddrFromMap() {
     size_t startOffset{ 0 };
 
 
-    auto potentialPositions = findPatterns("XX XX 04 00 05 00 0B 00 0C", startOffset);
+    auto potentialPositions = _file.findPatterns("XX XX 04 00 05 00 0B 00 0C", startOffset);
 
     for (auto pos : potentialPositions) {
 
@@ -393,11 +401,11 @@ std::map<uint16_t, uint16_t> EDC15FilePatch::getMessageToRamAddrFromMap() {
         if (pos % 2 != 0) { startOffset = pos + 1; continue; }
 
         const size_t posWord = pos / 2;
-        size_t mapSize = readWordAligned(posWord);
+        size_t mapSize = _file.readWordAligned(posWord);
 
-        if (mapSize < 512 && _sizeAsWord >= posWord + 1 + mapSize * 2) {
+        if (mapSize < 512 && _file.getRealFlashSizeAsWord() >= posWord + 1 + mapSize * 2) {
             for (size_t i{ posWord + 1 }; i < posWord + mapSize + 1; ++i) {
-                messageLink[readWordAligned(i)] = readWordAligned(i + mapSize);
+                messageLink[_file.readWordAligned(i)] = _file.readWordAligned(i + mapSize);
             }
             return messageLink;
         }
@@ -407,295 +415,6 @@ std::map<uint16_t, uint16_t> EDC15FilePatch::getMessageToRamAddrFromMap() {
     throw std::logic_error{ "No candidate for VAG message number translation found" };
 
 }
-
-size_t EDC15FilePatch::checksum(std::optional<std::filesystem::path> path)
-{
-
-    auto type = getChecksumType();
-
-    ChecksumResult result{};
-    std::string algorithmUsed{};
-
-    if (type == ChecksumTYPE::TDI2002) {
-        result = checksumV2002();
-        algorithmUsed = "VAGTDI_V2002";
-    }
-    else if (type == ChecksumTYPE::TDI41) {
-        result = checksumTDI41();
-        algorithmUsed = "VAGTDI_V41";
-    }
-    else if (type == ChecksumTYPE::TDI41V2) {
-        result = checksumTDI41V2();
-        algorithmUsed = "VAGTDI_V41_V2";
-    }
-    else {
-        throw std::runtime_error{ "Unknown detected checksum" };
-    }
-
-    Logger::info("Running {} algorithm, total {} checksum block, {} need calculation, {} fixed.", algorithmUsed, result.computedBlocks, result.checksumBlocksThatAreChecked, result.fixNeeded);
-
-    if (result.fixNeeded == 0) {
-        Logger::info("The file already has its checksums correct, no change to the file was made.");
-    }
-    
-    if (path) {
-        writeFile(*path, _flash);
-        Logger::info("File written at {}", path->string());
-    }
-        
-
-    return 0;
-}
-
-EDC15FilePatch::ChecksumResult EDC15FilePatch::checksumTDI41()
-{
-
-    ChecksumResult finalResult{};
-    finalResult.fixNeeded = false;
-
-    std::vector<std::tuple<uint32_t, uint32_t, size_t, size_t>> checksums;
-
-    checksums.emplace_back(0x00000000, 0x00000000, 0x00000, 0x08000);
-    checksums.emplace_back(0x20575354, 0x35504531, 0x08000, 0x10000);
-    checksums.emplace_back(0x00000000, 0xEFCD8631, 0x10000, 0x14000);
-    checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x14000, 0x4C000);
-
-    checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x4C000, 0x50000);
-    checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x50000, 0x50B80);
-    checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x50B80, 0x5C000);
-
-    checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x5C000, 0x60000);
-    checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x60000, 0x60B80);
-    checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x60B80, 0x6C000);
-    
-    checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x6C000, 0x70000);
-    checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x70000, 0x70B80);
-    checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x70B80, 0x7C000);
-
-    for (const auto& i : checksums) {
-        if (readWord(std::get<3>(i) - 4) == 0xC3C3) {
-            continue;
-        }
-        auto res = checkAndFixChecksum(std::get<0>(i), std::get<2>(i), std::get<3>(i), std::get<1>(i));
-        
-        finalResult.computedBlocks++;
-        finalResult.checksumBlocksThatAreChecked++;
-        finalResult.fixNeeded += res.fixNeeded;
-    }
-
-    return finalResult;
-
-}
-
-EDC15FilePatch::ChecksumTYPE EDC15FilePatch::getChecksumType() {
-    //seg010:000113E8       subc    r1, word_F8C0
-    //seg010:000113EC       subc    r6, word_F8C2
-    auto checksumTDI2000Addr = findPattern("32 F1 C0 F8 32 F6 C2 F8", 0, 0x4C000);
-
-
-    Logger::debug("Pattern for TDI2000 checksum was {} {}", checksumTDI2000Addr ? "found" : "not found", checksumTDI2000Addr ? std::to_string(*checksumTDI2000Addr) : "");
-
-    //seg010:00011472       calls   0, checksum_calculate
-    //seg010:00011476       cmp     DPP2, #35h; '5'
-    auto checksumTDI41V2Addr = findPattern("DA 00 84 15 46 02 35 00", 0, 0x4C000);
-    Logger::debug("Pattern for TDI41V2 checksum was {} {}", checksumTDI41V2Addr ? "found" : "not found", checksumTDI41V2Addr ? std::to_string(*checksumTDI41V2Addr) : "");
-
-    if (checksumTDI2000Addr && checksumTDI41V2Addr) {
-        throw std::logic_error{ "Multiple checksum pattern detected, unable to determine checksum to use" };
-    }
-    else if (checksumTDI2000Addr) {
-        return ChecksumTYPE::TDI2002;
-    }
-    else if (checksumTDI41V2Addr) {
-        return ChecksumTYPE::TDI41V2;
-    }
-    else {
-        return ChecksumTYPE::TDI41;
-    }
-}
-
-EDC15FilePatch::ChecksumResult EDC15FilePatch::checksumTDI41V2()
-{
-
-    ChecksumResult finalResult{};
-    finalResult.fixNeeded = false;
-
-    std::vector<std::tuple<uint32_t, uint32_t, size_t, size_t>> checksums;
-
-    checksums.emplace_back(0x00000000, 0x00000000, 0x00000, 0x08000);
-    checksums.emplace_back(0x20575354, 0x35504531, 0x08000, 0x10000);
-    checksums.emplace_back(0x00000000, 0xEFCD8631, 0x10000, 0x14000);
-    checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x14000, 0x58000);
-
-    checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x58000, 0x58B80);
-    checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x58B80, 0x64000);
-
-    checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x64000, 0x70000);
-    checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x70000, 0x70B80);
-    checksums.emplace_back(0xEFCD8631, 0xEFCD8631, 0x70B80, 0x7C000);
-
-
-    for (const auto& i : checksums) {
-        if (readWord(std::get<3>(i) - 4) == 0xC3C3) {
-            continue;
-        }
-        auto res = checkAndFixChecksum(std::get<0>(i), std::get<2>(i), std::get<3>(i), std::get<1>(i));
-
-        finalResult.computedBlocks++;
-        finalResult.checksumBlocksThatAreChecked++;
-        finalResult.fixNeeded += res.fixNeeded;
-    }
-
-    return finalResult;
-
-}
-
-EDC15FilePatch::ChecksumResult EDC15FilePatch::checksumV2002()
-{
-
-    ChecksumResult result{};
-    ChecksumResult tmpResult{};
-
-    uint32_t b0 = checksum(0x00000000, 0x00000, 0x08000);
-    b0 = MemoryOperations::pack(MemoryOperations::lo(b0) - 0x79CF, MemoryOperations::hi(b0) - 0x1033);
-    result.computedBlocks++;
-
-    uint32_t seedIn = MemoryOperations::pack(MemoryOperations::lo(b0) ^ 0xD565, MemoryOperations::hi(b0) + 0x308A);
-    
-    // First check
-    tmpResult = checkAndFixChecksum(seedIn, 0x08000, 0x10000, 0x35504531);
-    result.computedBlocks++;
-    result.checksumBlocksThatAreChecked++;
-    result.fixNeeded += tmpResult.fixNeeded;
-
-    // r1=0x8631
-    // r6=0xEFCD
-    // acc = r6:r1
-    uint32_t acc = 0xEFCD8631; // F8C4:F8C6                 
-
-    // In the file, checksum is done 0x4000 by 0x4000 from 0x14000 to 0x4C000 included
-    // But the last checksum is not used.
-    // This is equivalent to the line below of directly checksumming from 0x14000 to 0x48000
-    uint32_t mainChecksum = checksum(acc, 0x14000, 0x48000);
-    result.computedBlocks++;
-
-
-    // revert mainChecksum here and add some things
-    {
-        uint16_t pHigh = MemoryOperations::hi(mainChecksum) + 0x2E0B ;   // F8C0 += 0x2E0B
-        uint16_t pLow = MemoryOperations::lo(mainChecksum) + 0x5219 ;   // F8C2 += 0x5219
-        mainChecksum = MemoryOperations::pack(pHigh, pLow);
-    }
-
-    // 2nd checksum
-    tmpResult = checkAndFixChecksum(mainChecksum, 0x70000, 0x70000 + 0x0B80, mainChecksum);
-    result.computedBlocks++;
-    result.checksumBlocksThatAreChecked++;
-    uint32_t ncs = tmpResult.sum;
-    result.fixNeeded += tmpResult.fixNeeded;
-
-    //DPP0=0x34
-    std::array<uint32_t, 3> baseDPPs = { 0x3C, 0x38, 0x34 };
-
-    for (auto dpp : baseDPPs) {
-
-        uint32_t baseAddr = dpp * 0x4000 - 0x80000;
-
-        if (readWord(baseAddr) == 0xC3C3) continue;
-
-        // 50000 -> 50B80, 60000 -> 60B80, 70000 -> 70B80
-        tmpResult = checkAndFixChecksum(ncs, baseAddr, baseAddr + 0xB80, mainChecksum);
-        result.computedBlocks++;
-        result.checksumBlocksThatAreChecked++;
-        uint32_t ncs2 = tmpResult.sum;
-        result.fixNeeded += tmpResult.fixNeeded;;
-
-        // 50B80 -> 5C000, 60B80 -> 6C000, 70B80 -> 7C000
-        uint32_t seed = checksum(mainChecksum, baseAddr + 0xB80, baseAddr + 0xC000);
-        result.computedBlocks++;
-
-        // 4C000 -> 50000, 5C000 -> 60000, 6C000 -> 70000
-        tmpResult = checkAndFixChecksum(seed, baseAddr - 0x4000, baseAddr, mainChecksum);
-        result.computedBlocks++;
-        result.checksumBlocksThatAreChecked++;
-        result.fixNeeded += tmpResult.fixNeeded;
-
-    }
-
-    return result;
-
-}
-
-EDC15FilePatch::ChecksumResult EDC15FilePatch::checkAndFixChecksum(uint32_t seed, size_t start, size_t stop, uint32_t result) {
-
-    ChecksumResult res;
-    res.fixNeeded = false;
-
-    uint32_t acc = checksum(seed, start, stop);
-    if (acc != result) {
-        res.fixNeeded = 1;
-        auto corr = correction(seed, start, stop - 4, result);
-        writeLittleEndian(stop - 4, static_cast<uint16_t>(corr >> 16));
-        writeLittleEndian(stop - 2, static_cast<uint16_t>(corr));
-    }
-    res.sum = result;
-    return res;
-}
-
-uint32_t EDC15FilePatch::checksum(uint32_t seed, size_t start, size_t stop)
-{
-    uint16_t r1, r6, r3, c;
-    size_t cur_pos;
-
-    cur_pos = start;
-
-    r1 = seed & 0xFFFF;
-    r6 = seed >> 16;
-    while (1) {
-        r3 = readWord(cur_pos); cur_pos += 2;
-        r1 = r1 ^ r3;
-        r1 = MemoryOperations::rolCarry(r1, r6, &c);
-        r3 = readWord(cur_pos); cur_pos += 2;
-        r6 = r6 - r3 - c;
-        r6 = r6 ^ r1;
-        if (cur_pos >= stop) {
-            return (((uint32_t)r6) << 16) + r1;
-        }
-        r3 = readWord(cur_pos); cur_pos += 2;
-        r1 = r1 - r3 - 1;
-        r1 += 0xDAAD;
-        r3 = readWord(cur_pos); cur_pos += 2;
-        r6 = r6 ^ r3;
-        r6 = MemoryOperations::ror(r6, r1);
-        if (cur_pos >= stop) {
-            return (((uint32_t)r6) << 16) + r1;
-        }
-    }
-
-    return 0;
-}
-
-uint32_t EDC15FilePatch::correction(uint32_t seed, size_t start, size_t stop, uint32_t result)
-{
-    uint16_t seed_r1, seed_r6, res_r1, res_r6, c;
-    uint32_t corr;
-
-    seed = checksum(seed, start, stop);
-
-    seed_r1 = seed & 0xFFFF;
-    seed_r6 = seed >> 16;
-
-    res_r1 = result & 0xFFFF;
-    res_r6 = result >> 16;
-
-    res_r6 = MemoryOperations::rolCarry(res_r6, res_r1, &c);
-    corr = res_r6 ^ seed_r6;
-    res_r1 = res_r1 - 0xDAAD;
-    corr += (seed_r1 - res_r1 - 1) << 16;
-
-    return corr;
-}
-
 
 void EDC15FilePatch::writeVagMessagesToFile(const std::filesystem::path& path)
 {
