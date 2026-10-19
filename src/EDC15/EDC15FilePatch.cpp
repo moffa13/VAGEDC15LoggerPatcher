@@ -300,9 +300,7 @@ void EDC15FilePatch::encryptEssentials(uint32_t h, REPLACE_BLOCK& essentials) {
     //essentials.ecu_src ^= k8(h, 1);
 }
 
-void EDC15FilePatch::patchKWP2000CustomHandler(
-    const std::filesystem::path& finalFile, const std::filesystem::path& handlerBin, size_t patchAddress, std::string_view vin, bool shouldChecksum, bool dryRun
-)
+void EDC15FilePatch::patchKWP2000CustomHandler(const std::filesystem::path& handlerBin, size_t patchAddress, std::string_view vin, bool dryRun)
 {
     if (vin.size() != 17) {
         throw std::runtime_error{"VIN is wrong"};
@@ -344,16 +342,6 @@ void EDC15FilePatch::patchKWP2000CustomHandler(
     writeAt(site.hookPosition + JMPS_LEN, padding);
 
     Logger::info("Successfully patched the file with the custom handler");
-
-    if (!dryRun) {
-
-        if (shouldChecksum) {
-
-        }
-            
-        
-        _file.writeFile(finalFile);
-    }
         
 }
 

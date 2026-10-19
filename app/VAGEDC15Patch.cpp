@@ -91,8 +91,19 @@ int main(int argc, char* argv[])
 
                 EDC15File edc15File{ binaryFile };
                 EDC15FilePatch edc15Patch{ edc15File };
+                
+                edc15Patch.patchKWP2000CustomHandler(*handlerOpt, patchAddress, *vinOpt, shouldDryRun);
+
+                if (shouldChecksum) {
+                    EDC15Checksum cs{ edc15File };
+                    cs.checksum();
+                }
+                
+
                 auto newRomFilepath = std::filesystem::current_path() / binaryFile.filename().replace_extension(".patched.bin");
-                edc15Patch.patchKWP2000CustomHandler(newRomFilepath, *handlerOpt, patchAddress, *vinOpt, shouldChecksum, shouldDryRun);
+
+                edc15File.writeFile(newRomFilepath);
+
 		        Logger::info("Successfully created the patched file at {}", newRomFilepath.string());
                 return 0;
             }
