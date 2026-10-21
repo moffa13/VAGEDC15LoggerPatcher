@@ -8,6 +8,7 @@
 #include <map>
 #include <filesystem>
 #include <cstdint>
+#include <optional>
 
 
 class EDC15FilePatch {
@@ -21,7 +22,7 @@ public:
 
 	EDC15FilePatch(EDC15File& file);
 
-	void patchKWP2000CustomHandler(const std::filesystem::path& handlerBin, size_t patchAddress, std::string_view vin, bool dryRun = false);
+	void patchKWP2000CustomHandler(const std::filesystem::path& handlerBin, size_t patchAddress, std::optional<std::string_view> vin, bool shouldEncrypt = true, bool dryRun = false);
 	HookSite findHookSite() const;
 	REPLACE_BLOCK findEssentialsForHandler() const;
 	std::string romInfos() const;

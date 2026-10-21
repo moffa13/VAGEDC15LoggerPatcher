@@ -88,12 +88,11 @@ volatile unsigned int near* g_var_array;
 void ddli(void){	
 	
 	unsigned char sub;
-	int i = 0;
 	
 	uint32_t h = fnv1a(VIN_ADDR, 17, 0);
-	g_var_array = (unsigned int near *)(CFG.var_buffer ^ k8(h, VAR_BUFFER_UID)); // The buffer containing all the variables to log
-	g_rx_array = (unsigned char near *)*((volatile unsigned int near *)(CFG.rx_ptr ^ k8(h, RX_PTR_UID)));
-	g_tx_array = (unsigned char near *)*((volatile unsigned int near *)(CFG.tx_ptr ^ k8(h, TX_PTR_UID)));
+	g_var_array = (unsigned int near *)(CFG.var_buffer ^ k16(h, VAR_BUFFER_UID)); // The buffer containing all the variables to log
+	g_rx_array = (unsigned char near *)*((volatile unsigned int near *)(CFG.rx_ptr ^ k16(h, RX_PTR_UID)));
+	g_tx_array = (unsigned char near *)*((volatile unsigned int near *)(CFG.tx_ptr ^ k16(h, TX_PTR_UID)));
 	
 	sub = g_rx_array[RX_SUB_OFFSET];
 	TX_I = 0;

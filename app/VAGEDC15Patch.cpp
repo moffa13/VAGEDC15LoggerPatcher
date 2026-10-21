@@ -66,6 +66,9 @@ int main(int argc, char* argv[])
                 return 1;
             }
 
+            bool shouldDryRun = interpreter.hasOption("--dry-run");
+            bool shouldChecksum = !interpreter.hasOption("no-checksum");
+            bool shouldEncrypt = !interpreter.hasOption("no-encrypt");
 
             if (!romOpt) {
                 printUsage("rom option is required and a valid file should be provided");
@@ -77,22 +80,27 @@ int main(int argc, char* argv[])
                 return 1;
             }
 
-            if (!vinOpt) {
+            if (!vinOpt && shouldEncrypt) {
                 printUsage("VIN option is required and a valid one should be provided (17 digits)");
                 return 1;
             }
 
 
-            bool shouldDryRun = interpreter.hasOption("--dry-run");
-            bool shouldChecksum = !interpreter.hasOption("no-checksum");
-
             try {
                 std::filesystem::path binaryFile{ *romOpt };
+
+                if (!shouldEncrypt) {
+                    Logger::info("Encryption of patch is DISABLED");
+                }
+
+                if (!shouldChecksum) {
+                    Logger::info("Final checksum is DISABLED");
+                }
 
                 EDC15File edc15File{ binaryFile };
                 EDC15FilePatch edc15Patch{ edc15File };
                 
-                edc15Patch.patchKWP2000CustomHandler(*handlerOpt, patchAddress, *vinOpt, shouldDryRun);
+                edc15Patch.patchKWP2000CustomHandler(*handlerOpt, patchAddress, vinOpt, shouldEncrypt, shouldDryRun);
 
                 if (shouldChecksum) {
                     EDC15Checksum cs{ edc15File };
