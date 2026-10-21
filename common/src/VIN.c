@@ -16,6 +16,7 @@ uint8_t k8(uint32_t h, uint8_t i) {
 }
 
 uint16_t k16(uint32_t h, uint16_t i) {
-    h = fnv1a(&i, 2, h);
+    uint8_t b[2] = { (uint8_t)i, (uint8_t)(i >> 8) };
+    h = fnv1a(b, 2, h);
     return (uint16_t)(h ^ (h >> 16));
 }
