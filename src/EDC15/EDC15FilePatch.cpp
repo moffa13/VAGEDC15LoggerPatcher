@@ -306,9 +306,6 @@ void EDC15FilePatch::patchKWP2000CustomHandler(const std::filesystem::path& hand
         throw std::runtime_error{"VIN is wrong"};
     }
 
-
-    
-
     auto site = findHookSite();
 
     H86Interpreter h86Interpreter{ handlerBin };
@@ -319,6 +316,8 @@ void EDC15FilePatch::patchKWP2000CustomHandler(const std::filesystem::path& hand
     REPLACE_BLOCK essentials = findEssentialsForHandler();
 
     // Manually set constants for the C166 cpu
+
+    // Looks like for EDC15VM 0xD6E0 is used, use D180 instead ?
     essentials.var_buffer = 0xD6E0;
     essentials.max_read_ram = 60;
     essentials.vin_addr = 0xC940;
@@ -417,6 +416,10 @@ void EDC15FilePatch::writeVagMessagesToFile(const std::filesystem::path& path)
     }
 
     auto VAGMessagesToRamAddr = getMessageToRamAddrFromMap();
+
+    // Custom value in message_numbers that links a bosch_name into DPP0
+    // To be able to get the codeblock used
+    VAGMessagesToRamAddr[0xFAFB] = 0xFE00;
 
     for (const auto& [message, addr] : VAGMessagesToRamAddr) {
         file << std::format("{:04X} {:04X}\n", message, addr);
