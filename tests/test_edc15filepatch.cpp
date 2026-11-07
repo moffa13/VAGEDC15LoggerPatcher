@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 #include "EDC15/EDC15FilePatch.h"
-#include "EDC15/EDC15File.h"
+#include <vagedc15/EDC15/EDC15File.h>
 #include <map>
 
 class EDC15FileTest : public ::testing::TestWithParam<const char*> {

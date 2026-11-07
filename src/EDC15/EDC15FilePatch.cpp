@@ -1,8 +1,10 @@
 #include "EDC15FilePatch.h"
+#include "Core/BitArithmetics.h"
 #include "Core/H86Interpreter.h"
 #include "patch_preprocessor.h"
-#include "Logging/Logger.h"
 #include "EDC15/EDC15Checksum.h"
+#include <vagedc15/Core/Utilities.h>
+#include <vagedc15/Logging/Logger.h>
 #include "VIN.h"
 
 #include <array>
@@ -10,7 +12,6 @@
 #include <cstring>
 #include <fstream>
 #include <tuple>
-#include "Core/BitArithmetics.h"
 
 namespace {
     // C166 instruction lengths, used when walking the SID dispatch table
@@ -410,10 +411,22 @@ std::map<uint16_t, uint16_t> EDC15FilePatch::getMessageToRamAddrFromMap() {
 
 void EDC15FilePatch::writeVagMessagesToFile(const std::filesystem::path& path)
 {
-    std::ofstream file{ path, std::ios::out | std::ios::trunc };
-    if (!file) {
-        throw std::runtime_error{ std::format("Cannot open {}", path.string()) };
+
+    auto pn = _file.getVAGPartnumber();
+    auto pathCopy = path;
+    // Append Partnumber if available 
+    if (!pn.empty()){
+        Utilities::addToPath(pathCopy, pn, '_');
     }
+
+    std::ofstream file{ pathCopy, std::ios::out | std::ios::trunc };
+    if (!file) {
+        throw std::runtime_error{ std::format("Cannot open {}", pathCopy.string()) };
+    }
+
+    file << "# VAG message number to RAM address\n";
+    file << std::format("# For ecu software {}\n", _file.getFirmwareInfos());
+    file << "# Made By VAGEDC15LoggerPatcher @ moffa13.com\n\n";
 
     auto VAGMessagesToRamAddr = getMessageToRamAddrFromMap();
 

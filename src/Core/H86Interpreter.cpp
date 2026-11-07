@@ -1,5 +1,5 @@
 #include "H86Interpreter.h"
-#include "Logging/Logger.h"
+#include <vagedc15/Logging/Logger.h>
 #include <fstream>
 #include <optional>
 #include <format>
