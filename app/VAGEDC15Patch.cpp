@@ -22,8 +22,8 @@ namespace {
     const std::vector<CommandInterpreter::CommandSpec> specs{
         {
             .name = "patch",
-            .flags = { "dry-run", "no-checksum", "no-encrypt" },
-            .valued = { "rom", "handler", "handler-address", "vin" },
+            .flags = { "dry-run", "no-checksum" },
+            .valued = { "rom", "handler", "handler-address", "var-buffer-addr"},
             .freeArgsError = "patch takes no free argument, only options",
             .additionalParams = {},
         },
@@ -93,18 +93,25 @@ int main(int argc, char* argv[])
         if (interpreter.isCommand("patch")) {
 
             size_t patchAddress{ 0 };
+            size_t varBufferAddress{ 0 };
 
             auto romOpt = interpreter.getOption("rom");
             auto handlerOpt = interpreter.getOption("handler");
-            auto vinOpt = interpreter.getOption("vin");
+            
 
             try {
                 auto addrOpt = interpreter.getOptionHex("handler-address");
+                auto varBufferFreeAddrOpt = interpreter.getOptionHex("var-buffer-addr");
                 if (!addrOpt) {
                     printUsage("handler-address option is required and should have a value in hex format (e.g 0x8C420 or 8C420)");
                     return 1;
                 }
+                if (!varBufferFreeAddrOpt) {
+                    printUsage("var-buffer-addr option is required and should have a value in hex format (e.g 0x8C420 or 8C420)");
+                    return 1;
+                }
                 patchAddress = *addrOpt;
+                varBufferAddress = *varBufferFreeAddrOpt;
             }
             catch (const std::runtime_error& e) {
                 Logger::error("{}", e.what());
@@ -113,7 +120,6 @@ int main(int argc, char* argv[])
 
             const bool shouldDryRun = interpreter.hasOption("dry-run");
             const bool shouldChecksum = !interpreter.hasOption("no-checksum");
-            const bool shouldEncrypt = !interpreter.hasOption("no-encrypt");
 
             if (!romOpt) {
                 printUsage("rom option is required and a valid file should be provided");
@@ -125,16 +131,7 @@ int main(int argc, char* argv[])
                 return 1;
             }
 
-            if (!vinOpt && shouldEncrypt) {
-                printUsage("VIN option is required and a valid one should be provided (17 digits)");
-                return 1;
-            }
-
             std::filesystem::path binaryFile{ *romOpt };
-
-            if (!shouldEncrypt) {
-                Logger::info("Encryption of patch is DISABLED");
-            }
 
             if (!shouldChecksum) {
                 Logger::info("Final checksum is DISABLED");
@@ -143,7 +140,7 @@ int main(int argc, char* argv[])
             EDC15File edc15File{ binaryFile };
             EDC15FilePatch edc15Patch{ edc15File };
 
-            edc15Patch.patchKWP2000CustomHandler(*handlerOpt, patchAddress, vinOpt, shouldEncrypt);
+            edc15Patch.patchKWP2000CustomHandler(*handlerOpt, patchAddress, varBufferAddress);
 
             if (shouldChecksum) {
                 EDC15Checksum cs{ edc15File };
@@ -230,15 +227,15 @@ namespace {
         Logger::print("Usage: VAGEDC15Patch.exe <command> [options]");
         Logger::breakLine(1);
         Logger::print("Commands:");
-        Logger::print("  patch --rom <file> --handler <H86_file> --handler-address <hex-address> --vin <VIN> [--dry-run] [--no-checksum] [--no-encrypt]    Patch a binary file");
+        Logger::print("  patch --rom <file> --handler <H86_file> --handler-address <hex-address> --var-buffer-addr <hex-address> [--dry-run] [--no-checksum]   Patch a binary file");
         Logger::print("  rom-infos --rom <file>     Get infos of a binary file (hook location, variables addresses, ...)");
         Logger::print("  checksum <binary-file> [--out <file>]   Calculate the checksum of the EDC15 File and write it with the <out> option");
         Logger::print("  write-ecu-config <binary-file>     Write ecu-specific config");
 
         Logger::breakLine(1);
         Logger::print("Examples:");
-        Logger::print("  VAGEDC15Patch.exe patch --rom 038906019NJ.bin --handler ddli.h86 --handler-address 0x8C420 --vin WVWZZZ1JZXW000001");
-        Logger::print("  VAGEDC15Patch.exe patch --rom 038906019NJ.bin --handler ddli.h86 --handler-address 0x8C420 --no-encrypt");
+        Logger::print("  VAGEDC15Patch.exe patch --rom 038906019NJ.bin --handler ddli.h86 --handler-address 0x8C420");
+        Logger::print("  VAGEDC15Patch.exe patch --rom 038906019NJ.bin --handler ddli.h86 --handler-address 0x8C420");
         Logger::print("  VAGEDC15Patch.exe rom-infos --rom 038906019NJ.bin");
         Logger::print("  VAGEDC15Patch.exe checksum 038906019NJ.bin --out 038906019NJ.cs.bin");
         Logger::print("  VAGEDC15Patch.exe write-ecu-config 038906019NJ.bin");

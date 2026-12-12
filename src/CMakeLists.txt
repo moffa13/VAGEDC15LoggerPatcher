@@ -1,5 +1,4 @@
 add_library(VAGEDC15PatchCore STATIC
-	../common/src/VIN.c
 	Core/H86Interpreter.cpp
 	EDC15/EDC15FilePatch.cpp
 	Core/BitArithmetics.cpp)

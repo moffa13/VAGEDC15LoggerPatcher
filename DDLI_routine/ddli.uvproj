@@ -368,19 +368,9 @@
               <FilePath>.\ddli.c</FilePath>
             </File>
             <File>
-              <FileName>VIN.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\common\src\VIN.c</FilePath>
-            </File>
-            <File>
               <FileName>types.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\common\include\types.h</FilePath>
-            </File>
-            <File>
-              <FileName>VIN.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\common\include\VIN.h</FilePath>
             </File>
             <File>
               <FileName>patch_preprocessor.h</FileName>

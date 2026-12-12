@@ -22,7 +22,7 @@ public:
 
 	EDC15FilePatch(EDC15File& file);
 
-	void patchKWP2000CustomHandler(const std::filesystem::path& handlerBin, size_t patchAddress, std::optional<std::string_view> vin, bool shouldEncrypt = true);
+	void patchKWP2000CustomHandler(const std::filesystem::path& handlerBin, size_t patchAddress, size_t varBufferAddress);
 	HookSite findHookSite() const;
 	REPLACE_BLOCK findEssentialsForHandler() const;
 	std::string romInfos() const;
@@ -30,7 +30,6 @@ public:
 	void writeVagMessagesToFile(const std::filesystem::path& path);
 private:
 	EDC15File& _file;
-	static void encryptEssentials(uint32_t h, REPLACE_BLOCK& essentials);
 	size_t findUniquePattern(std::string_view pattern, size_t from, std::optional<size_t> max = std::nullopt, SearchDirection dir = SearchDirection::Forward) const;
 	size_t findPatternsInBounds(const std::vector<PatternByte>& pat, std::span<const WrittenRange> acceptedRanges);
 	size_t findPatternsInBounds(std::string_view pattern, std::span<const WrittenRange> acceptedRanges);

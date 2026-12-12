@@ -5,8 +5,6 @@
 #include "EDC15/EDC15Checksum.h"
 #include <vagedc15/Core/Utilities.h>
 #include <vagedc15/Logging/Logger.h>
-#include "VIN.h"
-
 #include <array>
 #include <optional>
 #include <cstring>
@@ -293,18 +291,11 @@ void EDC15FilePatch::writeEssentials(size_t magicPos, const REPLACE_BLOCK& essen
 
 }
 
-void EDC15FilePatch::encryptEssentials(uint32_t h, REPLACE_BLOCK& essentials) {
-    essentials.tx_ptr ^= k16(h, TX_PTR_UID);
-    //essentials.tx_end ^= k8(h, 1);
-    essentials.rx_ptr ^= k16(h, RX_PTR_UID);
-    essentials.var_buffer ^= k16(h, VAR_BUFFER_UID);
-    //essentials.ecu_src ^= k8(h, 1);
-}
-
-void EDC15FilePatch::patchKWP2000CustomHandler(const std::filesystem::path& handlerBin, size_t patchAddress, std::optional<std::string_view> vin, bool shouldEncrypt)
+void EDC15FilePatch::patchKWP2000CustomHandler(const std::filesystem::path& handlerBin, size_t patchAddress, size_t varBufferAddress)
 {
-    if (shouldEncrypt && vin && (*vin).size() != 17) {
-        throw std::runtime_error{"VIN is wrong"};
+
+    if (varBufferAddress > 0xFFFF) {
+        throw std::logic_error{ std::format("The var buffer address should be a C167 Ram address, so no more than 0xFFFF but 0x{:04X} was given", varBufferAddress) };
     }
 
     auto site = findHookSite();
@@ -319,16 +310,9 @@ void EDC15FilePatch::patchKWP2000CustomHandler(const std::filesystem::path& hand
     // Manually set constants for the C166 cpu
 
     // Looks like for EDC15VM 0xD6E0 is used, use D180 instead ?
-    essentials.var_buffer = 0xD6E0;
+    essentials.var_buffer = varBufferAddress;
     essentials.max_read_ram = 60;
-    essentials.vin_addr = 0xC940;
     essentials.tx_i = 0xC82A;
-
-
-    if (shouldEncrypt && vin) {
-        auto h = fnv1a(reinterpret_cast<const uint8_t*>((*vin).data()), 17, 0);
-        encryptEssentials(h, essentials);
-    }
         
 
     // Find the magic in the custom handler, within the ranges we just wrote

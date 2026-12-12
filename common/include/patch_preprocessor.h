@@ -1,6 +1,8 @@
 #ifndef PATCH_PREPROCESSOR_H
 #define PATCH_PREPROCESSOR_H
 
+#include "types.h"
+
 #define REPLACE_BLOCK_MAGIC { 0x8, 0x0, 0xF, 0xF, 0xA, 0x13, 0x26, 0x98}
 #define REPLACE_BLOCK_MAGIC_SIZE 8
 
@@ -21,7 +23,6 @@ struct REPLACE_BLOCK {
 
 	/*** Fixed ram addresses ***/
 	uint16_t var_buffer;
-	uint16_t vin_addr;
 	uint16_t tx_i;
 
 	/*** Some settings ***/

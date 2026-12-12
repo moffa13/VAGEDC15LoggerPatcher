@@ -1,4 +1,3 @@
-#include "VIN.h"
 #include "patch_preprocessor.h"
 #include <reg167.h>
 
@@ -15,7 +14,6 @@ void send(unsigned char val);
 void clear_vars_for_logging(void);
 
 #define TX_I           (*(volatile unsigned char near *)CFG.tx_i)
-#define VIN_ADDR       ((unsigned char near *)CFG.vin_addr)
 #define MAX_READ_RAM   (CFG.max_read_ram)
 #define TX_END         (*(volatile unsigned int near *)CFG.tx_end)
 #define ECU_SRC        (*(volatile unsigned char near *)CFG.ecu_src)
@@ -78,7 +76,7 @@ void clear_vars_for_logging(void);
 static volatile const struct REPLACE_BLOCK far CFG = {
     REPLACE_BLOCK_MAGIC,
     0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
-    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF
+    0xFFFF, 0xFFFF, 0xFFFF
 };
 
 volatile unsigned char near* g_rx_array;
@@ -89,10 +87,9 @@ void ddli(void){
 	
 	unsigned char sub;
 	
-	uint32_t h = fnv1a(VIN_ADDR, 17, 0);
-	g_var_array = (unsigned int near *)(CFG.var_buffer ^ k16(h, VAR_BUFFER_UID)); // The buffer containing all the variables to log
-	g_rx_array = (unsigned char near *)*((volatile unsigned int near *)(CFG.rx_ptr ^ k16(h, RX_PTR_UID)));
-	g_tx_array = (unsigned char near *)*((volatile unsigned int near *)(CFG.tx_ptr ^ k16(h, TX_PTR_UID)));
+	g_var_array = (unsigned int near *)(CFG.var_buffer); // The buffer containing all the variables to log
+	g_rx_array = (unsigned char near *)*((volatile unsigned int near *)(CFG.rx_ptr));
+	g_tx_array = (unsigned char near *)*((volatile unsigned int near *)(CFG.tx_ptr));
 	
 	sub = g_rx_array[RX_SUB_OFFSET];
 	TX_I = 0;
