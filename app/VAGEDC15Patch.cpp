@@ -224,7 +224,7 @@ namespace {
             Logger::error(errorMessage);
             Logger::breakLine(1);
         }
-        Logger::print("Usage: VAGEDC15Patch.exe <command> [options]");
+        Logger::print("Usage: VAGEDC15LoggerPatcher.exe <command> [options]");
         Logger::breakLine(1);
         Logger::print("Commands:");
         Logger::print("  patch --rom <file> --handler <H86_file> --handler-address <hex-address> --var-buffer-addr <hex-address> [--dry-run] [--no-checksum]   Patch a binary file");
@@ -234,10 +234,9 @@ namespace {
 
         Logger::breakLine(1);
         Logger::print("Examples:");
-        Logger::print("  VAGEDC15Patch.exe patch --rom 038906019NJ.bin --handler ddli.h86 --handler-address 0x8C420");
-        Logger::print("  VAGEDC15Patch.exe patch --rom 038906019NJ.bin --handler ddli.h86 --handler-address 0x8C420");
-        Logger::print("  VAGEDC15Patch.exe rom-infos --rom 038906019NJ.bin");
-        Logger::print("  VAGEDC15Patch.exe checksum 038906019NJ.bin --out 038906019NJ.cs.bin");
-        Logger::print("  VAGEDC15Patch.exe write-ecu-config 038906019NJ.bin");
+        Logger::print("  VAGEDC15LoggerPatcher.exe patch --rom 038906019NJ.bin --handler ddli.h86 --handler-address 0x8C420 --var-buffer-addr 0xD6E0");
+        Logger::print("  VAGEDC15LoggerPatcher.exe rom-infos --rom 038906019NJ.bin");
+        Logger::print("  VAGEDC15LoggerPatcher.exe checksum 038906019NJ.bin --out 038906019NJ.cs.bin");
+        Logger::print("  VAGEDC15LoggerPatcher.exe write-ecu-config 038906019NJ.bin");
     }
 }
