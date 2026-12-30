@@ -1,8 +1,8 @@
 #pragma once
 
 
-#define FILEVERSION_COMMAS  1,0,0,0
-#define FILEVERSION_F         "1.0.0.0\0"
+#define FILEVERSION_COMMAS  1,1,0,0
+#define FILEVERSION_F         "1.1.0.0\0"
 
 #define COMPANYNAME         "Moffa13.com"
 #define FILEDESCRIPTION     "VAG EDC15 Logger Patcher"

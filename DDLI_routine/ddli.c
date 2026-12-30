@@ -1,7 +1,7 @@
 #include "patch_preprocessor.h"
 #include <reg167.h>
 
-void ddli(void);
+unsigned int ddli(void);
 void send_error(unsigned char errno);
 void send_success(void);
 void read_ram(void);
@@ -12,6 +12,7 @@ void set_vars_for_logging(void);
 void get_vars_for_logging(void);
 void send(unsigned char val);
 void clear_vars_for_logging(void);
+unsigned int change_codeblock(void);
 
 #define TX_I           (*(volatile unsigned char near *)CFG.tx_i)
 #define MAX_READ_RAM   (CFG.max_read_ram)
@@ -53,9 +54,29 @@ void clear_vars_for_logging(void);
 			PUSH R7
 			PUSH R8
 			PUSH R9
+			PUSH R10
+			PUSH R11
+			PUSH R12
 		#pragma ENDASM
-		ddli();
+			ddli();
 		#pragma ASM
+			CMP R4, #0
+			JMPR CC_Z, no_codeblock_change
+			MOV R6, R4
+			ADD R6, #1
+			MOV R7, R4
+			ADD R7, #2
+			; Saved DPP2 is above the 13 pushed registers
+			MOV R5, SP
+			ADD R5, #26
+			MOV [R5], R7
+			ATOMIC #2
+			MOV DPP0, R4
+			MOV DPP1, R6
+		no_codeblock_change:
+			POP R12
+			POP R11
+			POP R10
 			POP R9
 			POP R8
 			POP R7
@@ -76,16 +97,17 @@ void clear_vars_for_logging(void);
 static volatile const struct REPLACE_BLOCK far CFG = {
     REPLACE_BLOCK_MAGIC,
     0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
-    0xFFFF, 0xFFFF, 0xFFFF
+    0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF
 };
 
 volatile unsigned char near* g_rx_array;
 volatile unsigned char near* g_tx_array;
 volatile unsigned int near* g_var_array;
 
-void ddli(void){	
+unsigned int ddli(void){	
 	
 	unsigned char sub;
+	unsigned int new_dpp0 = 0;
 	
 	g_var_array = (unsigned int near *)(CFG.var_buffer); // The buffer containing all the variables to log
 	g_rx_array = (unsigned char near *)*((volatile unsigned int near *)(CFG.rx_ptr));
@@ -112,10 +134,47 @@ void ddli(void){
         case 0x04:
             read_ram();
 						break;
+					case 0x05:
+            new_dpp0 = change_codeblock();
+						break;
 				default:
 						send_error(ERROR_SUBFUNCTION_NOT_SUPPORTED);
     }
+		
+		return new_dpp0;
 	
+}
+
+/* Returns the new DPP0 page, or 0 if unchanged */
+unsigned int change_codeblock(void){
+	unsigned int codeblock;
+	unsigned int dpp0;
+
+	if (get_rx_data_size() != 1){
+		send_error(ERROR_INCORRECT_MESSAGE_LENGTH_OR_INVALID_FORMAT);
+		return 0;
+	}
+
+	/* 0 = A, 1 = B, 2 = C */
+	codeblock = g_rx_array[RX_DATA_START_OFFSET];
+
+	if (codeblock > 2){
+		send_error(ERROR_REQUEST_OUT_OF_RANGE);
+		return 0;
+	}
+
+	if (CFG.is_old_ecu){
+		/* 0x36, 0x39, 0x3C (no MUL: MDL/MDH are not saved) */
+		dpp0 = 0x36 + (codeblock << 1) + codeblock;
+	}else{
+		/* 0x34, 0x38, 0x3C */
+		dpp0 = 0x34 + (codeblock << 2);
+	}
+
+	send_success();
+	close();
+
+	return dpp0;
 }
 
 void set_vars_for_logging(){

@@ -234,7 +234,7 @@ namespace {
 
         Logger::breakLine(1);
         Logger::print("Examples:");
-        Logger::print("  VAGEDC15LoggerPatcher.exe patch --rom 038906019NJ.bin --handler ddli.h86 --handler-address 0x8C420 --var-buffer-addr 0xD6E0");
+        Logger::print("  VAGEDC15LoggerPatcher.exe patch --rom 038906019NJ.bin --handler ddli.h86 --handler-address 0x8C4A0 --var-buffer-addr 0xD6E0");
         Logger::print("  VAGEDC15LoggerPatcher.exe rom-infos --rom 038906019NJ.bin");
         Logger::print("  VAGEDC15LoggerPatcher.exe checksum 038906019NJ.bin --out 038906019NJ.cs.bin");
         Logger::print("  VAGEDC15LoggerPatcher.exe write-ecu-config 038906019NJ.bin");

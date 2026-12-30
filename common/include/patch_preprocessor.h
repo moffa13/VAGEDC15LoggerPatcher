@@ -28,6 +28,8 @@ struct REPLACE_BLOCK {
 	/*** Some settings ***/
 	uint16_t  max_read_ram;
 
+	uint16_t is_old_ecu;
+
 
 };
 

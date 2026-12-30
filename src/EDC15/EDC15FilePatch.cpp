@@ -313,6 +313,7 @@ void EDC15FilePatch::patchKWP2000CustomHandler(const std::filesystem::path& hand
     essentials.var_buffer = varBufferAddress;
     essentials.max_read_ram = 60;
     essentials.tx_i = 0xC82A;
+    essentials.is_old_ecu = _file.isOldECU();
         
 
     // Find the magic in the custom handler, within the ranges we just wrote
@@ -350,7 +351,8 @@ std::string EDC15FilePatch::romInfos() const
         "  tx_ptr:                0x{:04X}\n"
         "  tx_end:                0x{:04X}\n"
         "  rx_ptr:                0x{:04X}\n"
-        "  ecu_src:               0x{:04X}",
+        "  ecu_src:               0x{:04X}\n"
+        "  old_ecu cdb sz 0xC000: {}",
 
         site.hookPosition,
         site.nextHandlerAddr,
@@ -360,7 +362,8 @@ std::string EDC15FilePatch::romInfos() const
         essentials.tx_ptr,
         essentials.tx_end,
         essentials.rx_ptr,
-        essentials.ecu_src
+        essentials.ecu_src,
+        essentials.is_old_ecu ? "yes" : "no"
     );
 }
 
