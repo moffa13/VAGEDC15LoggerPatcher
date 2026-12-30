@@ -13,8 +13,6 @@
 *.M16
 *.lib
 *.LIB
-*.h86
-*.H86
 *.src
 *.SRC
 
@@ -61,7 +59,8 @@
 *.htm
 
 # Répertoires de sortie générés automatiquement par Keil
-/Objects/
+/Objects/ddli
+/Objects/ddli.h862
 /Listings/
 /Build/
 /Output/
